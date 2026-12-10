@@ -1,5 +1,5 @@
 import type { State, Product } from "./types";
-import { today } from "./engine";
+import { today, DEFAULT_PRICE_TABLES } from "./engine";
 export const sid = (n: number) =>
   "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export function emptyState(): State {
@@ -30,6 +30,7 @@ export function emptyState(): State {
       feeRate: 0,
       commissionRate: 0,
       defaultFreight: 0,
+      priceTables: DEFAULT_PRICE_TABLES.map((t) => ({ ...t })),
     },
   };
 }
@@ -211,6 +212,7 @@ export function demoState(): State {
     labor: 5,
     overhead: 1,
     extra: 0,
+    tablePrices: {},
   };
   s.products = [
     {

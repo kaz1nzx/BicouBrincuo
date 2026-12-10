@@ -12,6 +12,8 @@ import {
   Badge,
   submit,
   NumberInput,
+  FormError,
+  categoryOptions,
   type Field,
   type Values,
 } from "./ui";
@@ -19,11 +21,14 @@ import {
   money,
   number,
   productCost,
+  componentCost,
+  estimatedPartCost,
+  priceTables,
   today,
   dateLabel,
   canChangeUnit,
 } from "@/lib/engine";
-import type { Entity, Ingredient, Product } from "@/lib/types";
+import type { Entity, Ingredient, Part, Product } from "@/lib/types";
 const names: Record<Entity, [string, string, string]> = {
   materials: [
     "Matérias-primas",
@@ -60,6 +65,14 @@ export function RecipeEditor({
   onChange: (r: Ingredient[]) => void;
 }) {
   const { state } = useStore();
+  const byName = (a: { name: string }, b: { name: string }) =>
+    a.name.localeCompare(b.name, "pt-BR");
+  const lists = {
+    part: state.parts.slice().sort(byName),
+    material: state.materials.slice().sort(byName),
+  };
+  const update = (i: number, change: Partial<Ingredient>) =>
+    onChange(recipe.map((v, j) => (i === j ? { ...v, ...change } : v)));
   return (
     <div className="recipe-editor">
       <div className="card-title">
@@ -72,7 +85,7 @@ export function RecipeEditor({
               ...recipe,
               {
                 kind: state.parts.length ? "part" : "material",
-                itemId: state.parts[0]?.id || state.materials[0]?.id || "",
+                itemId: "",
                 quantity: 1,
               },
             ])
@@ -82,72 +95,111 @@ export function RecipeEditor({
         </button>
       </div>
       <p className="muted">
-        Cadastre a embalagem aqui ou em custos adicionais, uma única vez.
+        <b>Peça</b> = madeira cortada (cadastrada em Peças).{" "}
+        <b>Material</b> = matéria-prima usada direto, como corda em metros,
+        ganchos, etiquetas e embalagem. Cadastre a embalagem aqui ou em custos
+        adicionais, uma única vez.
       </p>
-      {recipe.map((r, i) => (
-        <div className="recipe-row" key={i}>
-          <select
-            aria-label="Tipo de componente"
-            value={r.kind}
-            onChange={(e) =>
-              onChange(
-                recipe.map((v, j) =>
-                  i === j
-                    ? {
-                        ...v,
-                        kind: e.target.value as Ingredient["kind"],
-                        itemId: "",
-                      }
-                    : v,
-                ),
+      {recipe.map((r, i) => {
+        const list = lists[r.kind];
+        const chosen = list.find((v) => v.id === r.itemId);
+        const taken = new Set(
+          recipe
+            .filter((v, j) => j !== i && v.kind === r.kind)
+            .map((v) => v.itemId),
+        );
+        const price = chosen ? componentCost(state, r.kind, chosen.id) : null;
+        const origin =
+          r.kind === "part" && chosen
+            ? state.materials.find(
+                (m) => m.id === (chosen as Part).materialId,
               )
-            }
-          >
-            <option value="part">Peça</option>
-            <option value="material">Material</option>
-          </select>
-          <select
-            aria-label="Componente"
-            required
-            value={r.itemId}
-            onChange={(e) =>
-              onChange(
-                recipe.map((v, j) =>
-                  i === j ? { ...v, itemId: e.target.value } : v,
-                ),
-              )
-            }
-          >
-            <option value="">Selecione</option>
-            {(r.kind === "part" ? state.parts : state.materials).map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} ({v.unit})
+            : undefined;
+        return (
+          <div className="recipe-row" key={i}>
+            <select
+              aria-label="Tipo de componente"
+              className="recipe-kind"
+              value={r.kind}
+              onChange={(e) =>
+                update(i, {
+                  kind: e.target.value as Ingredient["kind"],
+                  itemId: "",
+                })
+              }
+            >
+              <option value="part">Peça</option>
+              <option value="material">Material</option>
+            </select>
+            <select
+              aria-label="Componente"
+              className="recipe-item"
+              required
+              value={r.itemId}
+              onChange={(e) => update(i, { itemId: e.target.value })}
+            >
+              <option value="">
+                {r.kind === "part"
+                  ? "Escolha a peça…"
+                  : "Escolha o material…"}
               </option>
-            ))}
-          </select>
-          <NumberInput
-            aria-label="Quantidade do componente"
-            min={0.001}
-            required
-            value={r.quantity}
-            onValueChange={(q) =>
-              onChange(
-                recipe.map((v, j) =>
-                  i === j ? { ...v, quantity: q === "" ? 0 : q } : v,
-                ),
-              )
-            }
-          />
-          <button
-            aria-label="Remover componente"
-            type="button"
-            className="icon-btn danger"
-            onClick={() => onChange(recipe.filter((_, j) => j !== i))}
-          >
-            <Trash2 size={17} />
-          </button>
-        </div>
-      ))}
+              {list
+                .filter((v) => !taken.has(v.id))
+                .map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.unit})
+                  </option>
+                ))}
+            </select>
+            <NumberInput
+              aria-label="Quantidade do componente"
+              min={0.001}
+              integer={chosen?.unit === "un"}
+              required
+              value={r.quantity}
+              onValueChange={(q) => update(i, { quantity: q === "" ? 0 : q })}
+            />
+            <button
+              aria-label="Remover componente"
+              type="button"
+              className="icon-btn danger recipe-remove"
+              onClick={() => onChange(recipe.filter((_, j) => j !== i))}
+            >
+              <Trash2 size={17} />
+            </button>
+            {chosen && price ? (
+              <small
+                className={"recipe-info" + (price.cost > 0 ? "" : " warning")}
+              >
+                {price.cost > 0 ? (
+                  <>
+                    {money(price.cost)} / {chosen.unit} ×{" "}
+                    {number(Number(r.quantity) || 0)} ={" "}
+                    <b>{money(price.cost * (Number(r.quantity) || 0))}</b>
+                    {price.estimated
+                      ? " • custo estimado pela madeira " +
+                        (origin ? "“" + origin.name + "”" : "") +
+                        " (ainda sem corte registrado)"
+                      : ""}
+                  </>
+                ) : r.kind === "part" ? (
+                  <>
+                    Sem custo: a madeira de origem
+                    {origin ? " “" + origin.name + "”" : ""} ainda está sem
+                    custo. Registre a compra dela em Compras, ou informe o
+                    custo na própria peça.
+                  </>
+                ) : (
+                  <>
+                    Sem custo: registre a compra deste material em Compras ou
+                    informe o custo no cadastro dele.
+                  </>
+                )}
+              </small>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -165,7 +217,12 @@ function ProfitPreview({
   const materials = recipe.reduce((sum, r) => {
     const list = r.kind === "part" ? state.parts : state.materials;
     const found = list.find((v) => v.id === r.itemId);
-    return sum + (found ? found.cost * num(r.quantity) : 0);
+    return (
+      sum +
+      (found
+        ? componentCost(state, r.kind, found.id).cost * num(r.quantity)
+        : 0)
+    );
   }, 0);
   const labor = num(values.labor),
     overhead = num(values.overhead),
@@ -224,7 +281,13 @@ export function EntityPage({
     [recipe, setRecipe] = useState<Ingredient[]>([]),
     [deleting, setDeleting] = useState<string | null>(null),
     [history, setHistory] = useState<string | null>(null),
+    [category, setCategory] = useState(""),
+    [deleteError, setDeleteError] = useState(""),
     [formError, setFormError] = useState("");
+  const tables = priceTables(state);
+  const categories = categoryOptions(
+    state[entity] as unknown as { category?: string }[],
+  );
   function defaults(e: Entity): Values {
     const base = {
       id: "",
@@ -292,7 +355,13 @@ export function EntityPage({
     ...(inventory
       ? [
           { key: "sku", label: "Código / SKU", required: true },
-          { key: "category", label: "Categoria" },
+          {
+            key: "category",
+            label:
+              entity === "products" ? "Categoria / linha" : "Categoria",
+            type: "category" as const,
+            options: categories,
+          },
           {
             key: "unit",
             label: "Unidade",
@@ -326,7 +395,7 @@ export function EntityPage({
           },
           {
             key: "stock",
-            label: "Estoque inicial",
+            label: editing?.id ? "Estoque atual" : "Estoque inicial",
             type: "number" as const,
             disabled: Boolean(editing?.id),
             hint: editing?.id
@@ -340,9 +409,15 @@ export function EntityPage({
               ? "Custo unitário atual (R$)"
               : "Custo unitário inicial (R$)",
             type: "number" as const,
-            hint: editing?.id
-              ? "Corrija se ficou errado ou zerado. Vale para o estoque atual daqui pra frente; vendas e produções já feitas não mudam."
-              : "Quanto custou cada unidade do estoque inicial. Se deixar 0, o custo fica zerado.",
+            hint:
+              entity === "parts"
+                ? "Normalmente fica 0: o custo da peça vem do corte da madeira (Transformação). Enquanto não houver corte, a ficha técnica usa um custo estimado pela madeira de origem × comprimento." +
+                  (editing?.id
+                    ? " Só preencha se quiser fixar um custo manualmente."
+                    : "")
+                : editing?.id
+                  ? "Corrija se ficou errado ou zerado. Vale para o estoque atual daqui pra frente; vendas e produções já feitas não mudam."
+                  : "Quanto custou cada unidade do estoque inicial. Se deixar 0, o custo fica zerado.",
           },
         ]
       : []),
@@ -388,10 +463,16 @@ export function EntityPage({
       ? [
           {
             key: "price",
-            label: "Preço de venda (R$)",
+            label: "Preço de venda — cliente final (R$)",
             type: "number" as const,
             required: true,
           },
+          ...tables.map((t) => ({
+            key: "tp:" + t.id,
+            label: "Preço " + t.name + " (R$)",
+            type: "number" as const,
+            hint: "Deixe 0 para usar o preço de cliente final.",
+          })),
           {
             key: "species",
             label: "Ave indicada",
@@ -446,6 +527,18 @@ export function EntityPage({
           { key: "email", label: "E-mail", type: "email" as const },
           { key: "document", label: "CPF / CNPJ (opcional)" },
           { key: "company", label: "Empresa" },
+          ...(entity === "customers"
+            ? [
+                {
+                  key: "priceTable",
+                  label: "Tabela de preço",
+                  type: "select" as const,
+                  emptyLabel: "Cliente final (preço de venda)",
+                  options: tables.map((t) => ({ value: t.id, label: t.name })),
+                  hint: "Os pedidos deste cliente no painel usam os preços desta tabela. Crie e renomeie tabelas em Configurações.",
+                },
+              ]
+            : []),
           { key: "address", label: "Endereço" },
           { key: "city", label: "Cidade" },
           { key: "state", label: "Estado (UF)" },
@@ -454,7 +547,12 @@ export function EntityPage({
       : []),
     ...(entity === "expenses"
       ? [
-          { key: "category", label: "Categoria" },
+          {
+            key: "category",
+            label: "Categoria",
+            type: "category" as const,
+            options: categories,
+          },
           {
             key: "amount",
             label: "Valor (R$)",
@@ -467,8 +565,12 @@ export function EntityPage({
       : []),
     { key: "notes", label: "Observações", type: "textarea" },
   ];
+  const hasCategory = inventory || entity === "expenses";
   const rows = (state[entity] as unknown as Record<string, unknown>[]).filter(
     (v) =>
+      (!category ||
+        String(v.category || "").trim().toLocaleLowerCase("pt-BR") ===
+          category.toLocaleLowerCase("pt-BR")) &&
       [v.name, v.sku, v.category, v.phone].some((x) =>
         String(x || "")
           .toLowerCase()
@@ -476,22 +578,44 @@ export function EntityPage({
       ),
   );
   function open(row?: Record<string, unknown>) {
-    setEditing(
-      row
-        ? (Object.fromEntries(
-            Object.entries(row).filter(([, v]) => typeof v !== "object"),
-          ) as Values)
-        : defaults(entity),
-    );
+    const values = row
+      ? (Object.fromEntries(
+          Object.entries(row).filter(([, v]) => typeof v !== "object"),
+        ) as Values)
+      : defaults(entity);
+    if (entity === "products") {
+      const prices = (row?.tablePrices || {}) as Record<string, number>;
+      for (const t of tables) values["tp:" + t.id] = prices[t.id] || 0;
+    }
+    setEditing(values);
     setRecipe((row?.recipe as Ingredient[]) || []);
     setFormError("");
   }
   async function save() {
     if (!editing) return;
+    const data: Values = {};
+    const tablePrices: Record<string, number> = {};
+    for (const [key, value] of Object.entries(editing)) {
+      if (key.startsWith("tp:")) {
+        if (Number(value) > 0) tablePrices[key.slice(3)] = Number(value);
+      } else data[key] = value;
+    }
+    if (typeof data.category === "string") {
+      // Usa a grafia já cadastrada: "metais" vira "Metais".
+      const typed = data.category.trim();
+      data.category =
+        categories.find(
+          (c) =>
+            c.value.toLocaleLowerCase("pt-BR") ===
+            typed.toLocaleLowerCase("pt-BR"),
+        )?.value || typed;
+    }
+    if (entity === "customers" && !data.priceTable) delete data.priceTable;
+    setFormError("");
     try {
       await run(
         entity === "customers" || entity === "suppliers"
-          ? { type: "saveContact", entity, data: editing }
+          ? { type: "saveContact", entity, data }
           : {
               type:
                 entity === "materials"
@@ -501,7 +625,10 @@ export function EntityPage({
                     : entity === "products"
                       ? "saveProduct"
                       : "saveExpense",
-              data: entity === "products" ? { ...editing, recipe } : editing,
+              data:
+                entity === "products"
+                  ? { ...data, recipe, tablePrices }
+                  : data,
             },
       );
       setEditing(null);
@@ -527,6 +654,21 @@ export function EntityPage({
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        {hasCategory && categories.length ? (
+          <select
+            aria-label="Filtrar por categoria"
+            className="category-filter"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="">Todas as categorias</option>
+            {categories.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <span className="muted">
           {rows.length} {rows.length === 1 ? "cadastro" : "cadastros"}
         </span>
@@ -555,6 +697,14 @@ export function EntityPage({
                     <strong>{money(p.price)}</strong>
                     <span>{p.stock} em estoque</span>
                   </div>
+                  {tables
+                    .filter((t) => p.tablePrices?.[t.id] > 0)
+                    .map((t) => (
+                      <div className="product-cost" key={t.id}>
+                        <span>{t.name}</span>
+                        <b>{money(p.tablePrices[t.id])}</b>
+                      </div>
+                    ))}
                   <div className="product-cost">
                     <span>Custo da ficha</span>
                     <b>{money(cost)}</b>
@@ -598,8 +748,20 @@ export function EntityPage({
               <div>
                 <strong>{String(r.name)}</strong>
                 <small>
-                  {String(r.sku || r.category || r.company || r.email || "")}
+                  {[
+                    r.sku || r.company || r.email || "",
+                    inventory || entity === "expenses" ? r.category : "",
+                  ]
+                    .filter(Boolean)
+                    .map(String)
+                    .join(" • ")}
                 </small>
+                {entity === "customers" && r.priceTable ? (
+                  <Badge tone="wood">
+                    {tables.find((t) => t.id === r.priceTable)?.name ||
+                      "Tabela removida"}
+                  </Badge>
+                ) : null}
               </div>
               <div>
                 {inventory ? (
@@ -625,13 +787,24 @@ export function EntityPage({
                 )}
               </div>
               <div>
-                <strong>
-                  {inventory
-                    ? money(Number(r.cost))
-                    : contact
-                      ? String(r.city) || "—"
-                      : money(Number(r.amount))}
-                </strong>
+                {entity === "parts" &&
+                !(Number(r.cost) > 0) &&
+                estimatedPartCost(state, r as unknown as Part) > 0 ? (
+                  <>
+                    <strong>
+                      {money(estimatedPartCost(state, r as unknown as Part))}
+                    </strong>
+                    <small>estimado pela madeira</small>
+                  </>
+                ) : (
+                  <strong>
+                    {inventory
+                      ? money(Number(r.cost))
+                      : contact
+                        ? String(r.city) || "—"
+                        : money(Number(r.amount))}
+                  </strong>
+                )}
               </div>
               <div className="row-actions">
                 {contact ? (
@@ -668,11 +841,6 @@ export function EntityPage({
           onClose={() => setEditing(null)}
         >
           <form onSubmit={submit(save)}>
-            {formError ? (
-              <div className="error" role="alert">
-                {formError}
-              </div>
-            ) : null}
             <Fields fields={fields} values={editing} onChange={setEditing} />
             {entity === "products" ? (
               <>
@@ -719,16 +887,24 @@ export function EntityPage({
                 <ProfitPreview values={editing} recipe={recipe} />
               </>
             ) : null}
+            <FormError message={formError} />
             <FormFooter busy={busy} onClose={() => setEditing(null)} />
           </form>
         </Modal>
       ) : null}
       {deleting ? (
-        <Modal title="Excluir cadastro?" onClose={() => setDeleting(null)}>
+        <Modal
+          title="Excluir cadastro?"
+          onClose={() => {
+            setDeleting(null);
+            setDeleteError("");
+          }}
+        >
           <p>
             Cadastros com movimentações ou vínculos são preservados para manter
             o histórico.
           </p>
+          <FormError message={deleteError} title="Não foi possível excluir." />
           <div className="form-footer">
             <button className="btn" onClick={() => setDeleting(null)}>
               Voltar
@@ -738,10 +914,13 @@ export function EntityPage({
               disabled={busy}
               onClick={async () => {
                 try {
+                  setDeleteError("");
                   await run({ type: "delete", entity, id: deleting });
                   setDeleting(null);
-                } catch {
-                  /* provider */
+                } catch (e) {
+                  setDeleteError(
+                    e instanceof Error ? e.message : "Erro ao excluir.",
+                  );
                 }
               }}
             >

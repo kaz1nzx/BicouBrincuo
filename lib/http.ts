@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { describeIssues } from "./schemas";
 export function sameOrigin(request: Request) {
   const expected = process.env.APP_ORIGIN;
   if (!expected || request.headers.get("origin") !== new URL(expected).origin)
@@ -13,7 +14,7 @@ export async function body(request: Request) {
 export function apiError(error: unknown) {
   const message =
     error instanceof ZodError
-      ? error.issues.map((i) => i.path.join(".") + ": " + i.message).join("; ")
+      ? describeIssues(error.issues)
       : error instanceof Error
         ? error.message
         : "Erro inesperado.";

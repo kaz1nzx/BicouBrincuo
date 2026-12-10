@@ -1,7 +1,14 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Plus, Trash2, ArrowUpRight, Scissors, Pencil } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  ArrowUpRight,
+  Scissors,
+  Pencil,
+  Search,
+} from "lucide-react";
 import { useStore } from "./provider";
 import {
   SectionHeader,
@@ -11,6 +18,7 @@ import {
   Empty,
   Badge,
   submit,
+  FormError,
   type Field,
   type Values,
 } from "./ui";
@@ -24,6 +32,9 @@ import {
   activeOrders,
   needsForOrder,
   canEditPurchase,
+  priceTables,
+  customerTable,
+  unitPriceFor,
 } from "@/lib/engine";
 import type { Order, Requirement } from "@/lib/types";
 type Operation =
@@ -122,6 +133,7 @@ export function OperationPage({
       discount: 0,
       freight: state.settings.defaultFreight,
       payment: "Pix",
+      priceTable: "",
       notes: "",
     },
   };
@@ -134,7 +146,10 @@ export function OperationPage({
     [error, setError] = useState(""),
     [editingPurchase, setEditingPurchase] = useState<string | null>(null),
     [deletingPurchase, setDeletingPurchase] = useState<string | null>(null),
-    [blockedPurchase, setBlockedPurchase] = useState(false);
+    [deleteError, setDeleteError] = useState(""),
+    [blockedPurchase, setBlockedPurchase] = useState(false),
+    [query, setQuery] = useState("");
+  const tables = priceTables(state);
   const options = (data: { id: string; name: string }[]) =>
     data.map((v) => ({ value: v.id, label: v.name }));
   const dateFields: Field[] = [
@@ -302,6 +317,18 @@ export function OperationPage({
         required: true,
         options: options(state.customers),
       },
+      ...(tables.length
+        ? [
+            {
+              key: "priceTable",
+              label: "Tabela de preço",
+              type: "select" as const,
+              emptyLabel: "Cliente final (preço de venda)",
+              options: tables.map((t) => ({ value: t.id, label: t.name })),
+              hint: "Vem do cadastro do cliente. Pode trocar só para este pedido.",
+            },
+          ]
+        : []),
       { key: "deadline", label: "Prazo", type: "date", required: true },
       { key: "discount", label: "Desconto total (R$)", type: "number" },
       { key: "freight", label: "Frete (R$)", type: "number" },
@@ -322,6 +349,7 @@ export function OperationPage({
     setOpen(true);
   };
   async function save() {
+    setError("");
     try {
       const type =
         module === "compras"
@@ -384,23 +412,25 @@ export function OperationPage({
   async function removePurchase() {
     if (!deletingPurchase) return;
     try {
+      setDeleteError("");
       await run({ type: "deletePurchase", id: deletingPurchase });
       setDeletingPurchase(null);
-    } catch {
-      /* provider */
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Erro ao excluir.");
     }
   }
   const total =
     module === "compras"
       ? Number(values.total) + Number(values.freight) + Number(values.extra)
       : module === "pedidos"
-        ? lines.reduce(
-            (n, l) =>
+        ? lines.reduce((n, l) => {
+            const p = state.products.find((p) => p.id === l.id);
+            return (
               n +
-              (state.products.find((p) => p.id === l.id)?.price || 0) *
-                l.quantity,
-            0,
-          ) -
+              (p ? unitPriceFor(p, String(values.priceTable || "")) : 0) *
+                l.quantity
+            );
+          }, 0) -
           Number(values.discount) +
           Number(values.freight)
         : 0;
@@ -410,6 +440,29 @@ export function OperationPage({
     0,
   );
   const pending = activeOrders(state);
+  const search = query.trim().toLocaleLowerCase("pt-BR");
+  const purchases = state.purchases
+    .slice()
+    .reverse()
+    .filter((p) => {
+      if (!search) return true;
+      const m = state.materials.find((v) => v.id === p.materialId);
+      const supplier = state.suppliers.find((v) => v.id === p.supplierId);
+      return [
+        m?.name,
+        m?.sku,
+        m?.category,
+        supplier?.name,
+        p.invoice,
+        p.notes,
+        p.date,
+        dateLabel(p.date),
+      ].some((v) =>
+        String(v || "")
+          .toLocaleLowerCase("pt-BR")
+          .includes(search),
+      );
+    });
   const records =
     module === "compras"
       ? state.purchases
@@ -490,8 +543,33 @@ export function OperationPage({
           ))}
         </div>
       ) : null}
+      {module === "compras" && records.length ? (
+        <div className="toolbar">
+          <div className="search-input">
+            <Search size={17} />
+            <input
+              aria-label="Buscar compras"
+              placeholder="Buscar por material, fornecedor, nota, data…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <span className="muted">
+            {purchases.length} {purchases.length === 1 ? "compra" : "compras"}
+            {" • "}
+            {money(
+              purchases.reduce((n, p) => n + p.total + p.freight + p.extra, 0),
+            )}
+          </span>
+        </div>
+      ) : null}
       {!records.length ? (
         <Empty />
+      ) : module === "compras" && !purchases.length ? (
+        <Empty
+          title="Nenhuma compra encontrada"
+          description="Tente buscar por outra palavra: nome do material, fornecedor, número da nota ou data (ex.: 18/10/2026)."
+        />
       ) : (
         <div className="panel data-list">
           {module === "pedidos"
@@ -612,10 +690,7 @@ export function OperationPage({
                     </div>
                   ))
               : module === "compras"
-                ? state.purchases
-                    .slice()
-                    .reverse()
-                    .map((p) => (
+                ? purchases.map((p) => (
                       <div className="operation-row" key={p.id}>
                         <div>
                           <strong>
@@ -754,12 +829,17 @@ export function OperationPage({
           }}
         >
           <form onSubmit={submit(save)}>
-            {error ? <div className="error">{error}</div> : null}
             <Fields
               fields={fields}
               values={values}
               onChange={(v) => {
                 if (v.kind !== values.kind) v.itemId = "";
+                if (module === "pedidos" && v.customerId !== values.customerId)
+                  v.priceTable =
+                    customerTable(
+                      state,
+                      state.customers.find((c) => c.id === v.customerId),
+                    )?.id || "";
                 setValues(v);
               }}
             />
@@ -881,6 +961,7 @@ export function OperationPage({
                 lugar. O estoque e o custo médio do material são recalculados.
               </small>
             ) : null}
+            <FormError message={error} />
             <FormFooter
               busy={busy}
               onClose={() => {
@@ -894,12 +975,16 @@ export function OperationPage({
       {deletingPurchase ? (
         <Modal
           title="Excluir compra?"
-          onClose={() => setDeletingPurchase(null)}
+          onClose={() => {
+            setDeletingPurchase(null);
+            setDeleteError("");
+          }}
         >
           <p>
             A quantidade desta compra sai do estoque e o custo médio do material
             volta ao valor de antes dela.
           </p>
+          <FormError message={deleteError} title="Não foi possível excluir." />
           <div className="form-footer">
             <button className="btn" onClick={() => setDeletingPurchase(null)}>
               Voltar
@@ -1124,6 +1209,11 @@ export function OrderDetail({ id }: { id: string }) {
           <p>
             <b>Pagamento:</b> {o.payment}
           </p>
+          {o.priceTable ? (
+            <p>
+              <b>Tabela de preço:</b> {o.priceTable}
+            </p>
+          ) : null}
           <p>
             <b>Cliente:</b> {customer?.phone || "Sem telefone"}
           </p>

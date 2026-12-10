@@ -15,6 +15,9 @@ import type {
   Unit,
   Material,
   Purchase,
+  Part,
+  PriceTable,
+  Contact,
 } from "./types";
 export const money = (n: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -48,16 +51,80 @@ export function item(s: State, kind: Kind, id: string): Inventory {
   assert(found, "Item não encontrado.");
   return found;
 }
+/** Tabelas que já vêm prontas. "Cliente final" é o próprio preço de venda. */
+export const DEFAULT_PRICE_TABLES: PriceTable[] = [
+  { id: "00000000-0000-4000-8000-0000000000a1", name: "Atacado (compra muito)" },
+  { id: "00000000-0000-4000-8000-0000000000a2", name: "Revenda (compra pouco)" },
+];
+/** Completa campos novos em dados salvos por versões anteriores, sem
+ * remover nem alterar nada do que já existe. */
+export function normalizeState(s: State): State {
+  const settings = Array.isArray(s.settings?.priceTables)
+    ? s.settings
+    : {
+        ...s.settings,
+        priceTables: DEFAULT_PRICE_TABLES.map((t) => ({ ...t })),
+      };
+  const products = s.products.some(
+    (p) => !p.tablePrices || typeof p.tablePrices !== "object",
+  )
+    ? s.products.map((p) =>
+        p.tablePrices && typeof p.tablePrices === "object"
+          ? p
+          : { ...p, tablePrices: {} },
+      )
+    : s.products;
+  return settings === s.settings && products === s.products
+    ? s
+    : { ...s, settings, products };
+}
+/** Custo de uma peça ainda sem custo próprio (nunca cortada e sem custo
+ * informado): madeira de origem por cm × comprimento, mais a perda
+ * estimada configurada. */
+export function estimatedPartCost(s: State, p: Part) {
+  const m = s.materials.find((v) => v.id === p.materialId);
+  if (!m || !(m.cost > 0) || !(p.length > 0)) return 0;
+  const loss = Math.min(90, Math.max(0, s.settings.lossRate || 0));
+  return round((m.cost * p.length) / (1 - loss / 100));
+}
+/** Custo unitário usado na ficha técnica. Peças sem custo próprio usam o
+ * custo estimado pela madeira de origem. */
+export function componentCost(
+  s: State,
+  kind: "material" | "part",
+  id: string,
+): { cost: number; estimated: boolean } {
+  const v = item(s, kind, id);
+  if (kind === "part" && !(v.cost > 0)) {
+    const estimate = estimatedPartCost(s, v as Part);
+    if (estimate > 0) return { cost: estimate, estimated: true };
+  }
+  return { cost: v.cost, estimated: false };
+}
 export function productCost(s: State, p: Product): number {
   return round(
     p.recipe.reduce(
-      (sum, r) => sum + item(s, r.kind, r.itemId).cost * r.quantity,
+      (sum, r) => sum + componentCost(s, r.kind, r.itemId).cost * r.quantity,
       0,
     ) +
       p.labor +
       p.overhead +
       p.extra,
   );
+}
+export function priceTables(s: State): PriceTable[] {
+  return s.settings.priceTables || DEFAULT_PRICE_TABLES;
+}
+/** Tabela de preço do cliente, se ela ainda existir. */
+export function customerTable(s: State, c?: Contact) {
+  return c?.priceTable
+    ? priceTables(s).find((t) => t.id === c.priceTable)
+    : undefined;
+}
+/** Preço do brinquedo na tabela; sem preço na tabela, vale o preço normal. */
+export function unitPriceFor(p: Product, tableId?: string) {
+  const v = tableId ? p.tablePrices?.[tableId] : 0;
+  return v && v > 0 ? v : p.price;
 }
 export function suggestedPrice(
   cost: number,
@@ -453,9 +520,19 @@ function createOrder(
   input: Omit<Extract<Command, { type: "order" }>, "type" | "requestId">,
   source: "painel" | "loja",
 ): Order {
+  const customer = s.customers.find((v) => v.id === input.customerId);
+  assert(customer, "Cliente não encontrado.");
+  // A loja virtual sempre usa o preço de cliente final.
+  const { priceTable: chosen, ...data } = input;
+  const table =
+    source !== "painel"
+      ? undefined
+      : chosen === undefined
+        ? customerTable(s, customer)
+        : priceTables(s).find((t) => t.id === chosen);
   assert(
-    s.customers.some((v) => v.id === input.customerId),
-    "Cliente não encontrado.",
+    source !== "painel" || !chosen || table,
+    "Tabela de preço não encontrada.",
   );
   const quantities = new Map<string, number>();
   input.items.forEach((l) =>
@@ -470,13 +547,19 @@ function createOrder(
       p && p.active && (source !== "loja" || p.online),
       "Brinquedo indisponível.",
     );
-    return { productId, quantity, unitPrice: p.price, name: p.name };
+    return {
+      productId,
+      quantity,
+      unitPrice: unitPriceFor(p, table?.id),
+      name: p.name,
+    };
   });
   const subtotal = lines.reduce((n, l) => n + l.quantity * l.unitPrice, 0);
   assert(input.discount <= subtotal, "Desconto maior que o subtotal.");
   assert(input.deadline >= input.date, "Prazo anterior à data do pedido.");
   const order: Order = {
-    ...input,
+    ...data,
+    priceTable: table?.name || "",
     id: uuid(),
     number: Math.max(1000, ...s.orders.map((o) => o.number)) + 1,
     items: lines,
@@ -495,7 +578,7 @@ export function execute(
 ): State {
   const c = commandSchema.parse(input);
   if (previous.audit.some((a) => a.id === c.requestId)) return previous;
-  const s = structuredClone(previous);
+  const s = normalizeState(structuredClone(previous));
   const op = uuid();
   switch (c.type) {
     case "saveMaterial":
@@ -532,6 +615,9 @@ export function execute(
       save(s, "parts", c.data, actor);
       break;
     case "saveProduct": {
+      c.data.tablePrices = Object.fromEntries(
+        Object.entries(c.data.tablePrices || {}).filter(([, v]) => v > 0),
+      );
       const seen = new Set<string>();
       c.data.recipe.forEach((r) => {
         const v = item(s, r.kind, r.itemId);
@@ -548,6 +634,16 @@ export function execute(
       break;
     }
     case "saveContact":
+      assert(
+        c.entity === "customers" ||
+          !c.data.priceTable,
+        "Tabela de preço vale só para clientes.",
+      );
+      assert(
+        !c.data.priceTable ||
+          priceTables(s).some((t) => t.id === c.data.priceTable),
+        "Tabela de preço não encontrada.",
+      );
       save(s, c.entity, c.data, actor);
       break;
     case "saveExpense":
@@ -800,7 +896,11 @@ export function execute(
       break;
     }
     case "settings":
-      s.settings = c.data;
+      // Versões antigas da tela não enviam as tabelas: mantém as atuais.
+      s.settings = {
+        ...c.data,
+        priceTables: c.data.priceTables ?? priceTables(s),
+      };
       break;
   }
   s.audit.push({
@@ -820,7 +920,7 @@ export function checkout(
     (o) => o.notes === "checkout:" + c.requestId,
   );
   if (existing) return { state: previous, order: existing };
-  const s = structuredClone(previous);
+  const s = normalizeState(structuredClone(previous));
   const customerId = uuid();
   s.customers.push({
     ...c.customer,

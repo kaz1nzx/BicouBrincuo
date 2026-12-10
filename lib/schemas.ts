@@ -1,4 +1,6 @@
 import { z } from "zod";
+// Mensagens de validação em português para a pessoa entender o que corrigir.
+z.config(z.locales.pt());
 const text = z.string().trim().max(2000),
   id = z.string().uuid(),
   optionalId = z.union([id, z.literal("")]);
@@ -89,6 +91,7 @@ const product = z
     overhead: n,
     extra: n,
     recipe: z.array(ingredient).max(100),
+    tablePrices: z.record(id, n).default({}),
   })
   .strict();
 const contact = z
@@ -104,6 +107,7 @@ const contact = z
     zip: text,
     notes: text,
     company: text,
+    priceTable: optionalId.optional(),
   })
   .strict();
 const expense = z
@@ -136,6 +140,14 @@ export const settingsSchema = z
     feeRate: n.max(90),
     commissionRate: n.max(90),
     defaultFreight: n,
+    priceTables: z
+      .array(
+        z
+          .object({ id, name: z.string().trim().min(1).max(60) })
+          .strict(),
+      )
+      .max(10)
+      .optional(),
   })
   .strict()
   .refine(
@@ -145,7 +157,9 @@ export const settingsSchema = z
 export const checkoutSchema = z
   .object({
     requestId: id,
-    customer: contact.omit({ id: true, notes: true, company: true }).extend({
+    customer: contact
+      .omit({ id: true, notes: true, company: true, priceTable: true })
+      .extend({
       name: text.min(2),
       phone: text.min(8),
       email: z.email(),
@@ -266,6 +280,8 @@ const command = z.discriminatedUnion("type", [
     freight: n,
     payment: text.min(1),
     notes: text,
+    /** Ausente = tabela do cliente; "" = cliente final; id = tabela. */
+    priceTable: optionalId.optional(),
   }),
   z.object({
     type: z.literal("orderStatus"),
@@ -289,3 +305,54 @@ export const commandSchema = z.intersection(
 );
 export type Command = z.infer<typeof commandSchema>;
 export type Checkout = z.infer<typeof checkoutSchema>;
+const fieldNames: Record<string, string> = {
+  name: "Nome",
+  sku: "Código / SKU",
+  category: "Categoria",
+  stock: "Estoque",
+  minimum: "Estoque mínimo",
+  unit: "Unidade",
+  cost: "Custo unitário",
+  price: "Preço de venda",
+  recipe: "Ficha técnica",
+  itemId: "componente",
+  quantity: "Quantidade",
+  materialId: "Material",
+  supplierId: "Fornecedor",
+  customerId: "Cliente",
+  productId: "Brinquedo",
+  length: "Comprimento",
+  email: "E-mail",
+  image: "Foto",
+  date: "Data",
+  deadline: "Prazo",
+  total: "Valor",
+  priceTables: "Tabelas de preço",
+  priceTable: "Tabela de preço",
+  tablePrices: "Preços por tabela",
+};
+/** Transforma erros de validação em frases que a pessoa entende, por
+ * exemplo "Ficha técnica, linha 3, componente: escolha um item". */
+export function describeIssues(
+  issues: { path: PropertyKey[]; message: string }[],
+) {
+  return issues
+    .map((i) => {
+      const parts: string[] = [];
+      i.path.forEach((key, index) => {
+        if (key === "data") return;
+        if (typeof key === "number") parts.push("linha " + (key + 1));
+        else if (index > 0 && i.path[index - 1] === "tablePrices")
+          return;
+        else parts.push(fieldNames[String(key)] || String(key));
+      });
+      const message =
+        /UUID/i.test(i.message) && i.path.includes("itemId")
+          ? "escolha um item da lista"
+          : /UUID/i.test(i.message)
+            ? "escolha uma opção da lista"
+            : i.message;
+      return (parts.length ? parts.join(", ") + ": " : "") + message;
+    })
+    .join("; ");
+}

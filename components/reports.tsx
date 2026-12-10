@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Download, ArrowUpRight } from "lucide-react";
+import { Download, ArrowUpRight, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useStore } from "./provider";
 import {
@@ -12,6 +12,7 @@ import {
   FormFooter,
   submit,
   NumberInput,
+  FormError,
   type Values,
   type Field,
 } from "./ui";
@@ -21,6 +22,7 @@ import {
   today,
   dateLabel,
   productCost,
+  componentCost,
   suggestedPrice,
   inventoryValue,
   metrics,
@@ -309,20 +311,30 @@ export function RecipesPage() {
             {p.recipe.map((r, i) => {
               const v = (
                 r.kind === "part" ? state.parts : state.materials
-              ).find((v) => v.id === r.itemId)!;
+              ).find((v) => v.id === r.itemId);
+              if (!v) return null;
+              const { cost, estimated } = componentCost(
+                state,
+                r.kind,
+                r.itemId,
+              );
               return (
                 <div className="operation-row" key={i}>
                   <div>
                     <strong>{v.name}</strong>
-                    <small>{r.kind === "part" ? "Peça" : "Material"}</small>
+                    <small>
+                      {r.kind === "part" ? "Peça" : "Material"}
+                      {estimated ? " • custo estimado pela madeira" : ""}
+                      {!cost ? " • sem custo" : ""}
+                    </small>
                   </div>
                   <span>
                     {number(r.quantity)} {v.unit}
                   </span>
                   <span>
-                    {money(v.cost)} / {v.unit}
+                    {money(cost)} / {v.unit}
                   </span>
-                  <strong>{money(v.cost * r.quantity)}</strong>
+                  <strong>{money(cost * r.quantity)}</strong>
                 </div>
               );
             })}
@@ -617,8 +629,13 @@ export function ReportsPage({ salesOnly = false }: { salesOnly?: boolean }) {
 }
 export function SettingsPage() {
   const { state, run, busy, demo } = useStore();
-  const [values, setValues] = useState<Values>({ ...state.settings }),
-    [error, setError] = useState("");
+  const { priceTables: savedTables, ...settings } = state.settings;
+  const [values, setValues] = useState<Values>(settings),
+    [tables, setTables] = useState(() =>
+      (savedTables || []).map((t) => ({ ...t })),
+    ),
+    [error, setError] = useState(""),
+    [tableError, setTableError] = useState("");
   const fields: Field[] = [
     { key: "name", label: "Nome da loja", required: true },
     { key: "subtitle", label: "Submarca" },
@@ -667,16 +684,111 @@ export function SettingsPage() {
         <form
           onSubmit={submit(async () => {
             try {
-              await run({ type: "settings", data: values });
+              setError("");
+              await run({
+                type: "settings",
+                data: { ...values, priceTables: state.settings.priceTables },
+              });
             } catch (e) {
               setError(e instanceof Error ? e.message : "Erro ao salvar.");
             }
           })}
         >
-          {error ? <div className="error">{error}</div> : null}
           <Fields fields={fields} values={values} onChange={setValues} />
+          <FormError message={error} />
           <button className="btn primary" disabled={busy} type="submit">
             Salvar configurações
+          </button>
+        </form>
+      </section>
+      <section className="panel settings-panel">
+        <h2>Tabelas de preço</h2>
+        <p className="muted">
+          O preço de venda do brinquedo é o preço de <b>cliente final</b>. Crie
+          aqui outras tabelas (ex.: atacado para quem compra muito, revenda
+          para quem compra pouco). Depois informe os preços de cada tabela no
+          cadastro do brinquedo e escolha a tabela no cadastro do cliente. O
+          pedido feito no painel usa a tabela do cliente; a loja virtual sempre
+          usa o preço de cliente final.
+        </p>
+        <form
+          onSubmit={submit(async () => {
+            try {
+              setTableError("");
+              await run({
+                type: "settings",
+                data: {
+                  ...settings,
+                  priceTables: tables.map((t) => ({
+                    id: t.id,
+                    name: t.name.trim(),
+                  })),
+                },
+              });
+            } catch (e) {
+              setTableError(
+                e instanceof Error ? e.message : "Erro ao salvar.",
+              );
+            }
+          })}
+        >
+          <div className="price-tables">
+            {tables.map((t, i) => {
+              const customers = state.customers.filter(
+                (c) => c.priceTable === t.id,
+              ).length;
+              return (
+                <div className="price-table-row" key={t.id}>
+                  <input
+                    aria-label={"Nome da tabela " + (i + 1)}
+                    required
+                    maxLength={60}
+                    value={t.name}
+                    onChange={(e) =>
+                      setTables(
+                        tables.map((v, j) =>
+                          i === j ? { ...v, name: e.target.value } : v,
+                        ),
+                      )
+                    }
+                  />
+                  <small>
+                    {customers
+                      ? customers +
+                        (customers === 1 ? " cliente" : " clientes")
+                      : "Nenhum cliente"}
+                  </small>
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    aria-label={"Remover tabela " + t.name}
+                    disabled={customers > 0}
+                    title={
+                      customers
+                        ? "Troque a tabela desses clientes antes de remover."
+                        : undefined
+                    }
+                    onClick={() => setTables(tables.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="btn small"
+            disabled={tables.length >= 10}
+            onClick={() =>
+              setTables([...tables, { id: crypto.randomUUID(), name: "" }])
+            }
+          >
+            + Nova tabela
+          </button>
+          <FormError message={tableError} />
+          <button className="btn primary" disabled={busy} type="submit">
+            Salvar tabelas de preço
           </button>
         </form>
       </section>

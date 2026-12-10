@@ -244,8 +244,17 @@ export function NumberInput({
 export interface Field {
   key: string;
   label: string;
-  type?: "number" | "date" | "email" | "textarea" | "checkbox" | "select";
+  type?:
+    | "number"
+    | "date"
+    | "email"
+    | "textarea"
+    | "checkbox"
+    | "select"
+    | "category";
   options?: { value: string; label: string }[];
+  /** Texto da primeira opção (valor vazio) de um select. */
+  emptyLabel?: string;
   required?: boolean;
   step?: string;
   min?: number;
@@ -284,13 +293,20 @@ export function Fields({
               required={f.required}
               disabled={f.disabled}
             >
-              <option value="">Selecione</option>
+              <option value="">{f.emptyLabel || "Selecione"}</option>
               {f.options?.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
               ))}
             </select>
+          ) : f.type === "category" ? (
+            <CategoryInput
+              label={f.label}
+              value={String(values[f.key] ?? "")}
+              options={(f.options || []).map((o) => o.value)}
+              onChange={(v) => onChange({ ...values, [f.key]: v })}
+            />
           ) : f.type === "textarea" ? (
             <textarea
               aria-label={f.label}
@@ -321,6 +337,106 @@ export function Fields({
           {f.hint ? <small>{f.hint}</small> : null}
         </label>
       ))}
+    </div>
+  );
+}
+const NEW_CATEGORY = "__nova__";
+/** Junta as categorias já usadas, sem repetir (ignora maiúsculas e
+ * espaços), em ordem alfabética. */
+export function categoryOptions(rows: { category?: string }[]) {
+  const seen = new Map<string, string>();
+  for (const r of rows) {
+    const name = String(r.category || "").trim();
+    if (name && !seen.has(name.toLocaleLowerCase("pt-BR")))
+      seen.set(name.toLocaleLowerCase("pt-BR"), name);
+  }
+  return [...seen.values()]
+    .sort((a, b) => a.localeCompare(b, "pt-BR"))
+    .map((v) => ({ value: v, label: v }));
+}
+/** Escolhe uma categoria já cadastrada ou cria uma nova. */
+export function CategoryInput({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  const [typing, setTyping] = useState(
+    () => Boolean(value) && !options.includes(value),
+  );
+  if (typing || !options.length)
+    return (
+      <span className="category-input">
+        <input
+          aria-label={label}
+          value={value}
+          placeholder="Nome da nova categoria"
+          autoFocus={typing}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {options.length ? (
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => {
+              setTyping(false);
+              const match = options.find(
+                (o) =>
+                  o.toLocaleLowerCase("pt-BR") ===
+                  value.trim().toLocaleLowerCase("pt-BR"),
+              );
+              onChange(match || "");
+            }}
+          >
+            Escolher uma categoria já cadastrada
+          </button>
+        ) : null}
+      </span>
+    );
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => {
+        if (e.target.value === NEW_CATEGORY) {
+          setTyping(true);
+          onChange("");
+        } else onChange(e.target.value);
+      }}
+    >
+      <option value="">Sem categoria</option>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {o}
+        </option>
+      ))}
+      <option value={NEW_CATEGORY}>+ Nova categoria…</option>
+    </select>
+  );
+}
+/** Erro do formulário mostrado perto do botão de salvar. No celular a
+ * pessoa está no fim do formulário; o erro rola até ficar visível. */
+export function FormError({
+  message,
+  title = "Não foi possível salvar.",
+}: {
+  message: string;
+  title?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (message)
+      ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [message]);
+  if (!message) return null;
+  return (
+    <div className="error" role="alert" ref={ref}>
+      <b>{title}</b> {message}
     </div>
   );
 }

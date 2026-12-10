@@ -1,6 +1,7 @@
 import "server-only";
 import { serviceClient } from "./supabase/server";
 import { emptyState } from "./seed";
+import { normalizeState } from "./engine";
 import type { State } from "./types";
 export async function readState() {
   const client = serviceClient();
@@ -11,7 +12,7 @@ export async function readState() {
     .single();
   if (error)
     throw new Error("Banco indisponível ou SQL de instalação não executado.");
-  const state = { ...emptyState(), ...(data.data as State) };
+  const state = normalizeState({ ...emptyState(), ...(data.data as State) });
   return { state, revision: Number(data.revision) };
 }
 export async function transact<T>(

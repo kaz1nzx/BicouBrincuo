@@ -53,6 +53,8 @@ export interface Product extends Inventory {
   overhead: number;
   extra: number;
   recipe: Ingredient[];
+  /** Preço por tabela (id da tabela → preço). 0 ou ausente = usa `price`. */
+  tablePrices: Record<string, number>;
 }
 export interface Contact {
   id: string;
@@ -66,6 +68,8 @@ export interface Contact {
   zip: string;
   notes: string;
   company: string;
+  /** Tabela de preço do cliente. Vazio = cliente final (preço de venda). */
+  priceTable?: string;
 }
 export interface Purchase {
   id: string;
@@ -133,6 +137,8 @@ export interface Order {
   notes: string;
   source: "painel" | "loja";
   sold: boolean;
+  /** Nome da tabela de preço usada no pedido (vazio = cliente final). */
+  priceTable?: string;
 }
 export interface Production {
   id: string;
@@ -182,6 +188,10 @@ export interface Expense {
   date: string;
   notes: string;
 }
+export interface PriceTable {
+  id: string;
+  name: string;
+}
 export interface Settings {
   name: string;
   subtitle: string;
@@ -194,6 +204,8 @@ export interface Settings {
   feeRate: number;
   commissionRate: number;
   defaultFreight: number;
+  /** Tabelas de preço além do preço de venda (cliente final). */
+  priceTables: PriceTable[];
 }
 export interface Audit {
   id: string;

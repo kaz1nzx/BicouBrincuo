@@ -10,12 +10,16 @@ import {
 } from "react";
 import { demoMode } from "@/lib/config";
 import { demoState, emptyState } from "@/lib/seed";
-import { execute } from "@/lib/engine";
+import { execute, normalizeState } from "@/lib/engine";
+import { describeIssues } from "@/lib/schemas";
+import { ZodError } from "zod";
 import type { State } from "@/lib/types";
 export const DEMO_KEY = "bicou-brincou-demo-v1";
 export function readDemo() {
   const raw = localStorage.getItem(DEMO_KEY);
-  return raw ? (JSON.parse(raw) as State) : demoState();
+  return normalizeState(
+    raw ? { ...emptyState(), ...(JSON.parse(raw) as State) } : demoState(),
+  );
 }
 const Context = createContext<{
   state: State;
@@ -51,7 +55,7 @@ export function Provider({ children }: { children: ReactNode }) {
         const response = await fetch("/api/admin/state", { cache: "no-store" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
-        setState(data.state);
+        setState(normalizeState(data.state));
       }
       setError("");
     } catch (e) {
@@ -96,14 +100,18 @@ export function Provider({ children }: { children: ReactNode }) {
           });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error);
-          setState(data.state);
+          setState(normalizeState(data.state));
         }
         setMessage("Operação salva com sucesso.");
       } catch (e) {
         const text =
-          e instanceof Error ? e.message : "Não foi possível salvar.";
+          e instanceof ZodError
+            ? describeIssues(e.issues)
+            : e instanceof Error
+              ? e.message
+              : "Não foi possível salvar.";
         setError(text);
-        throw e;
+        throw new Error(text);
       } finally {
         lock.current = false;
         setBusy(false);
