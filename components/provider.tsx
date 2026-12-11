@@ -11,15 +11,21 @@ import {
 import { demoMode } from "@/lib/config";
 import { demoState, emptyState } from "@/lib/seed";
 import { execute, normalizeState } from "@/lib/engine";
-import { describeIssues } from "@/lib/schemas";
-import { ZodError } from "zod";
+import { friendlyError, readJson } from "@/lib/client-errors";
 import type { State } from "@/lib/types";
 export const DEMO_KEY = "bicou-brincou-demo-v1";
 export function readDemo() {
   const raw = localStorage.getItem(DEMO_KEY);
-  return normalizeState(
-    raw ? { ...emptyState(), ...(JSON.parse(raw) as State) } : demoState(),
-  );
+  let saved: State | null = null;
+  if (raw)
+    try {
+      saved = JSON.parse(raw) as State;
+    } catch {
+      throw new Error(
+        "Os dados da demonstração salvos neste navegador estão danificados. Para restaurar os exemplos, limpe os dados do site no navegador.",
+      );
+    }
+  return normalizeState(saved ? { ...emptyState(), ...saved } : demoState());
 }
 const Context = createContext<{
   state: State;
@@ -30,6 +36,9 @@ const Context = createContext<{
   message: string;
   run: (command: Record<string, unknown>) => Promise<void>;
   notify: (message: string) => void;
+  /** Some com o aviso de uma operação que falhou (não com falhas de
+   * carregamento, que continuam visíveis até a página carregar). */
+  clearError: () => void;
 }>({
   state: emptyState(),
   loading: true,
@@ -39,12 +48,14 @@ const Context = createContext<{
   message: "",
   run: async () => {},
   notify: () => {},
+  clearError: () => {},
 });
 export function Provider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(emptyState()),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
+    [loadError, setLoadError] = useState(""),
+    [actionError, setActionError] = useState(""),
     [message, setMessage] = useState("");
   const lock = useRef(false);
   const demo = demoMode();
@@ -53,17 +64,17 @@ export function Provider({ children }: { children: ReactNode }) {
       if (demo) setState(readDemo());
       else {
         const response = await fetch("/api/admin/state", { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
+        const data = await readJson<{ state: State }>(response);
         setState(normalizeState(data.state));
       }
-      setError("");
+      setLoadError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível carregar.");
+      setLoadError(friendlyError(e, "Não foi possível carregar."));
     } finally {
       setLoading(false);
     }
   }, [demo]);
+  const clearError = useCallback(() => setActionError(""), []);
   useEffect(() => {
     void reload();
     const storage = (e: StorageEvent) => {
@@ -85,7 +96,7 @@ export function Provider({ children }: { children: ReactNode }) {
       if (lock.current) throw new Error("Aguarde a operação atual.");
       lock.current = true;
       setBusy(true);
-      setError("");
+      setActionError("");
       try {
         const input = { ...command, requestId: crypto.randomUUID() };
         if (demo) {
@@ -98,19 +109,13 @@ export function Provider({ children }: { children: ReactNode }) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(input),
           });
-          const data = await response.json();
-          if (!response.ok) throw new Error(data.error);
+          const data = await readJson<{ state: State }>(response);
           setState(normalizeState(data.state));
         }
         setMessage("Operação salva com sucesso.");
       } catch (e) {
-        const text =
-          e instanceof ZodError
-            ? describeIssues(e.issues)
-            : e instanceof Error
-              ? e.message
-              : "Não foi possível salvar.";
-        setError(text);
+        const text = friendlyError(e, "Não foi possível salvar.");
+        setActionError(text);
         throw new Error(text);
       } finally {
         lock.current = false;
@@ -126,10 +131,11 @@ export function Provider({ children }: { children: ReactNode }) {
         loading,
         busy,
         demo,
-        error,
+        error: loadError || actionError,
         message,
         run,
         notify: setMessage,
+        clearError,
       }}
     >
       {children}

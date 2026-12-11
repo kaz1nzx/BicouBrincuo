@@ -118,6 +118,9 @@ export function InventoryPage() {
         {tab === "Movimentações" && !state.movements.length ? (
           <Empty description="As compras, cortes, produções e perdas aparecem aqui automaticamente." />
         ) : null}
+        {tab !== "Movimentações" && !items.length ? (
+          <Empty description="Nenhum item cadastrado nesta categoria." />
+        ) : null}
       </div>
     </>
   );
@@ -127,7 +130,8 @@ export function PricingPage() {
   const [id, setId] = useState(state.products[0]?.id || ""),
     [margin, setMargin] = useState(50),
     [discount, setDiscount] = useState(0);
-  const p = state.products.find((p) => p.id === id);
+  // Se o brinquedo escolhido for excluído, mostra o primeiro disponível.
+  const p = state.products.find((p) => p.id === id) ?? state.products[0];
   const taxes =
     state.settings.taxRate +
     state.settings.feeRate +
@@ -153,7 +157,7 @@ export function PricingPage() {
           <section className="panel">
             <label className="stack-label">
               Brinquedo
-              <select value={id} onChange={(e) => setId(e.target.value)}>
+              <select value={p.id} onChange={(e) => setId(e.target.value)}>
                 {state.products.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -271,7 +275,7 @@ export function PricingPage() {
 export function RecipesPage() {
   const { state } = useStore();
   const [id, setId] = useState(state.products[0]?.id || "");
-  const p = state.products.find((v) => v.id === id);
+  const p = state.products.find((v) => v.id === id) ?? state.products[0];
   return (
     <>
       <SectionHeader
@@ -285,7 +289,7 @@ export function RecipesPage() {
           <div className="toolbar">
             <select
               aria-label="Selecionar brinquedo"
-              value={id}
+              value={p.id}
               onChange={(e) => setId(e.target.value)}
             >
               {state.products.map((v) => (
@@ -308,6 +312,12 @@ export function RecipesPage() {
                 {money(productCost(state, p))} por unidade
               </Badge>
             </div>
+            {!p.recipe.length ? (
+              <p className="muted">
+                Este brinquedo ainda não tem ficha técnica. Use “Editar
+                brinquedo e ficha” para adicionar peças e materiais.
+              </p>
+            ) : null}
             {p.recipe.map((r, i) => {
               const v = (
                 r.kind === "part" ? state.parts : state.materials

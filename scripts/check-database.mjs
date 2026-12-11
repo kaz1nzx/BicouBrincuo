@@ -27,18 +27,25 @@ async function check() {
     .eq("shop_id", process.env.SHOP_ID)
     .single();
   if (error) {
-    throw new Error(`Falha na conexão com shop_state (${error.code || "sem código"}). Confira a chave secret, SHOP_ID e a instalação SQL.`);
+    throw new Error(
+      `Falha na conexão com shop_state (${error.code || "sem código"}). Confira a chave secret, SHOP_ID e a instalação SQL.`,
+    );
   }
   const { count, error: adminError } = await client
     .from("shop_admins")
     .select("user_id", { count: "exact", head: true })
     .eq("shop_id", process.env.SHOP_ID);
-  if (adminError) throw new Error("Não foi possível verificar os administradores da loja.");
+  if (adminError)
+    throw new Error("Não foi possível verificar os administradores da loja.");
   console.log(`Banco conectado. Revisão atual: ${data.revision}.`);
   if (!count) {
-    throw new Error("Falta autorizar o usuário do painel: crie o usuário em Authentication > Users e execute supabase/grant-admin.sql com o UID dele.");
+    throw new Error(
+      "Falta autorizar o usuário do painel: crie o usuário em Authentication > Users e execute supabase/grant-admin.sql com o UID dele.",
+    );
   }
-  console.log("Administrador configurado. Reinicie o servidor e entre em /login.");
+  console.log(
+    "Administrador configurado. Reinicie o servidor e entre em /login.",
+  );
 }
 
 check().catch((error) => {

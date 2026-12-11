@@ -1202,11 +1202,14 @@ svg {
 }
 .mini-metrics {
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   margin-bottom: 25px;
 }
+/* Quebra a linha antes de os valores estourarem o card (tablet). */
 .mini-metrics .panel {
   flex: 1;
+  min-width: 190px;
   margin: 0;
 }
 .mini-metrics small {
@@ -2826,6 +2829,10 @@ svg {
 @media (max-width: 700px) {
   .metric.featured > strong {
     font-size: 22px;
+  }
+  /* O ícone de tesoura fica no canto: o título não passa por baixo dele. */
+  .craft-card h2 {
+    padding-right: 52px;
   }
 }
 .form-grid input::placeholder,

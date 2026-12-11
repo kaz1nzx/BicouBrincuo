@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   LayoutDashboard,
   Layers,
@@ -52,11 +52,29 @@ export const links = [
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname(),
     router = useRouter();
-  const { state, loading, error, message, demo } = useStore();
+  const { state, loading, error, message, demo, clearError } = useStore();
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState(""),
     [notices, setNotices] = useState(false),
-    [actions, setActions] = useState(false);
+    [actions, setActions] = useState(false),
+    [leaving, setLeaving] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // Ao trocar de tela, fecha painéis flutuantes e some com o aviso de uma
+  // operação anterior (ele não se refere à nova tela).
+  useEffect(() => {
+    setOpen(false);
+    setNotices(false);
+    setActions(false);
+    setSearch("");
+    clearError();
+  }, [path, clearError]);
+  // Falhas de ações fora de formulários (status de pedido/produção, preço)
+  // aparecem no topo; rola até o aviso para a pessoa não perdê-lo.
+  useEffect(() => {
+    if (error)
+      errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [error]);
+  const orders = activeOrders(state);
   const low = [...state.materials, ...state.parts, ...state.products].filter(
     (i) => i.stock <= i.minimum,
   );
@@ -124,10 +142,8 @@ export function Shell({ children }: { children: ReactNode }) {
               >
                 <l.icon size={18} />
                 {l.name}
-                {l.path === "pedidos" && activeOrders(state).length ? (
-                  <span className="nav-count">
-                    {activeOrders(state).length}
-                  </span>
+                {l.path === "pedidos" && orders.length ? (
+                  <span className="nav-count">{orders.length}</span>
                 ) : null}
               </Link>
             </div>
@@ -207,9 +223,17 @@ export function Shell({ children }: { children: ReactNode }) {
             <button
               className="icon-btn"
               aria-label="Sair"
+              disabled={leaving}
               onClick={async () => {
-                if (!demo) await browserClient().auth.signOut();
-                router.push("/login");
+                setLeaving(true);
+                try {
+                  if (!demo) await browserClient().auth.signOut();
+                } catch {
+                  /* Sem rede: a sessão local é removida mesmo assim. */
+                } finally {
+                  router.replace("/login");
+                  router.refresh();
+                }
               }}
             >
               <LogOut size={19} />
@@ -227,12 +251,12 @@ export function Shell({ children }: { children: ReactNode }) {
                   </small>
                 </p>
               ))}
-              {activeOrders(state).map((o) => (
+              {orders.map((o) => (
                 <Link key={o.id} href={"/painel/pedidos/" + o.id}>
                   Pedido #{o.number} • {o.status}
                 </Link>
               ))}
-              {!low.length && !activeOrders(state).length ? (
+              {!low.length && !orders.length ? (
                 <p>Tudo em dia.</p>
               ) : null}
             </div>
@@ -250,7 +274,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ) : null}
         <main className="main-content">
           {error ? (
-            <div className="error" role="alert">
+            <div className="error" role="alert" ref={errorRef}>
               {error === "FORBIDDEN" ? (
                 "Este usuário não tem acesso ao painel. Configure o administrador no Supabase."
               ) : error === "UNAUTHENTICATED" ? (
@@ -301,7 +325,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ) : null}
         <nav className="mobile-bottom">
           {[links[0], links[10], links[8], links[9]].map((l) => (
-            <Link key={l.path} href={"/painel/" + l.path}>
+            <Link key={l.path} href={"/painel" + (l.path ? "/" + l.path : "")}>
               <l.icon size={21} />
               <small>{l.name}</small>
             </Link>

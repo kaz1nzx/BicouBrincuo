@@ -34,6 +34,9 @@ export function serviceClient() {
   );
 }
 export async function requireAdmin() {
+  // Sem configuração, responde "serviço indisponível" em vez do erro
+  // interno da biblioteca do Supabase.
+  serverConfigured();
   const client = await serverClient();
   const {
     data: { user },

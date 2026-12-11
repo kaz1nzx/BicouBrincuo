@@ -330,6 +330,30 @@ const fieldNames: Record<string, string> = {
   priceTables: "Tabelas de preço",
   priceTable: "Tabela de preço",
   tablePrices: "Preços por tabela",
+  items: "Itens",
+  phone: "Telefone",
+  address: "Endereço",
+  city: "Cidade",
+  state: "Estado (UF)",
+  zip: "CEP",
+  document: "CPF / CNPJ",
+  payment: "Pagamento",
+  amount: "Valor",
+  responsible: "Responsável",
+  used: "Madeira utilizada",
+  lost: "Perda",
+  outputs: "Peças produzidas",
+  partId: "Peça",
+  discount: "Desconto",
+  freight: "Frete",
+  website: "Formulário",
+};
+/** Mensagens mais claras para regras de formato que a pessoa precisa
+ * entender (a padrão mostraria a expressão regular). */
+const formatHints: Record<string, string> = {
+  zip: "use 8 números, por exemplo 18000-000",
+  date: "data inválida",
+  deadline: "data inválida",
 };
 /** Transforma erros de validação em frases que a pessoa entende, por
  * exemplo "Ficha técnica, linha 3, componente: escolha um item". */
@@ -339,8 +363,9 @@ export function describeIssues(
   return issues
     .map((i) => {
       const parts: string[] = [];
+      const last = String(i.path.at(-1) ?? "");
       i.path.forEach((key, index) => {
-        if (key === "data") return;
+        if (key === "data" || key === "customer") return;
         if (typeof key === "number") parts.push("linha " + (key + 1));
         else if (index > 0 && i.path[index - 1] === "tablePrices")
           return;
@@ -351,7 +376,9 @@ export function describeIssues(
           ? "escolha um item da lista"
           : /UUID/i.test(i.message)
             ? "escolha uma opção da lista"
-            : i.message;
+            : formatHints[last] && /padrão|pattern|formato/i.test(i.message)
+              ? formatHints[last]
+              : i.message;
       return (parts.length ? parts.join(", ") + ": " : "") + message;
     })
     .join("; ");

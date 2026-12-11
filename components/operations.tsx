@@ -31,6 +31,7 @@ import {
   productionNeeds,
   activeOrders,
   needsForOrder,
+  safeNeeds,
   canEditPurchase,
   priceTables,
   customerTable,
@@ -473,13 +474,16 @@ export function OperationPage({
           : module === "producao"
             ? state.productions
             : state.orders;
-  const requirements =
-    module === "producao" || module === "pedidos"
-      ? productionNeeds(
-          state,
-          pending.flatMap((o) => o.items),
+  // Só a tela de Produção mostra o planejamento acumulado.
+  const planning =
+    module === "producao"
+      ? safeNeeds(() =>
+          productionNeeds(
+            state,
+            pending.flatMap((o) => o.items),
+          ),
         )
-      : [];
+      : { rows: [], problem: "" };
   return (
     <>
       <SectionHeader
@@ -500,7 +504,7 @@ export function OperationPage({
             </div>
             <Scissors size={26} />
           </div>
-          <RequirementList rows={requirements} />
+          <RequirementList rows={planning.rows} problem={planning.problem} />
         </section>
       ) : null}
       {module === "perdas" ? (
@@ -834,6 +838,16 @@ export function OperationPage({
               values={values}
               onChange={(v) => {
                 if (v.kind !== values.kind) v.itemId = "";
+                // As peças dependem da madeira: trocar a madeira invalida
+                // as peças já escolhidas (o select mostraria "Selecione",
+                // mas a peça antiga continuaria sendo enviada).
+                if (
+                  module === "transformacao" &&
+                  v.materialId !== values.materialId
+                )
+                  setLines((current) =>
+                    current.map((l) => ({ ...l, id: "" })),
+                  );
                 if (module === "pedidos" && v.customerId !== values.customerId)
                   v.priceTable =
                     customerTable(
@@ -986,7 +1000,13 @@ export function OperationPage({
           </p>
           <FormError message={deleteError} title="Não foi possível excluir." />
           <div className="form-footer">
-            <button className="btn" onClick={() => setDeletingPurchase(null)}>
+            <button
+              className="btn"
+              onClick={() => {
+                setDeletingPurchase(null);
+                setDeleteError("");
+              }}
+            >
               Voltar
             </button>
             <button
@@ -1026,8 +1046,20 @@ export function OperationPage({
     </>
   );
 }
-export function RequirementList({ rows }: { rows: Requirement[] }) {
+export function RequirementList({
+  rows,
+  problem = "",
+}: {
+  rows: Requirement[];
+  problem?: string;
+}) {
   const { state } = useStore();
+  if (problem)
+    return (
+      <div className="error" role="alert">
+        <b>Não foi possível calcular o planejamento.</b> {problem}
+      </div>
+    );
   if (!rows.length)
     return (
       <p className="all-good">Os brinquedos em estoque atendem à demanda.</p>
@@ -1094,22 +1126,31 @@ export function OrderDetail({ id }: { id: string }) {
   const { state, run, busy, notify } = useStore();
   const o = state.orders.find((o) => o.id === id);
   if (!o) return <Empty title="Pedido não encontrado" />;
-  const requirements = needsForOrder(state, o);
+  const planning = safeNeeds(() => needsForOrder(state, o));
   const customer = state.customers.find((c) => c.id === o.customerId);
   async function downloadList() {
-    const { exportRows } = await import("@/lib/export");
-    await exportRows(
-      "Lista de compras pedido " + o!.number,
-      requirements
-        .filter((r) => r.kind === "material" && r.missing > 0)
-        .map((r) => ({
-          Material: r.name,
-          Quantidade: r.missing,
-          Unidade: r.unit,
-        })),
-      "csv",
-    );
-    notify("Lista de compras exportada.");
+    if (planning.problem) {
+      notify("Corrija o planejamento do pedido antes de gerar a lista.");
+      return;
+    }
+    const toBuy = planning.rows
+      .filter((r) => r.kind === "material" && r.missing > 0)
+      .map((r) => ({
+        Material: r.name,
+        Quantidade: r.missing,
+        Unidade: r.unit,
+      }));
+    if (!toBuy.length) {
+      notify("Nenhum material precisa ser comprado para este pedido.");
+      return;
+    }
+    try {
+      const { exportRows } = await import("@/lib/export");
+      await exportRows("Lista de compras pedido " + o!.number, toBuy, "csv");
+      notify("Lista de compras exportada.");
+    } catch {
+      notify("Não foi possível gerar a lista. Tente novamente.");
+    }
   }
   return (
     <>
@@ -1290,7 +1331,7 @@ export function OrderDetail({ id }: { id: string }) {
               </p>
             </div>
           </div>
-          <RequirementList rows={requirements} />
+          <RequirementList rows={planning.rows} problem={planning.problem} />
           <p className="muted">
             Para compras compartilhadas entre pedidos, consulte a necessidade
             acumulada em Produção.

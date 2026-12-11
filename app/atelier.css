@@ -1010,14 +1010,16 @@ textarea:focus {
     gap: 10px;
     padding-block: 16px;
   }
+  /* flex-basis (não width): a regra base usa flex: 1, que ignora width e
+     espremia os cinco filtros numa linha só, cortando o texto. */
   .store-filters select,
   .store-filters input {
     min-width: 0;
-    width: calc(50% - 5px);
+    flex: 0 0 calc(50% - 5px);
     font-size: 12px;
   }
   .store-filters select:last-child {
-    width: 100%;
+    flex-basis: 100%;
   }
   .public-products .product-image {
     height: 210px;
@@ -1209,4 +1211,11 @@ textarea:focus {
     width: 100%;
     font-size: 16px;
   }
+}
+/* A ilustração balança (rotação) e, no celular, a ponta do móbile passava
+   alguns pixels da borda, criando rolagem horizontal intermitente.
+   clip não cria área de rolagem e mantém a ilustração intacta na tela. */
+.storefront,
+.login-page {
+  overflow-x: clip;
 }

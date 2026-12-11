@@ -25,15 +25,37 @@ import { demoMode } from "@/lib/config";
 import { readDemo, DEMO_KEY } from "./provider";
 import { CraftScene } from "./craft-scene";
 import { money, checkout } from "@/lib/engine";
+import { friendlyError, readJson } from "@/lib/client-errors";
 import type { Catalog, CatalogProduct } from "@/lib/types";
 const CART_KEY = "bicou-brincou-cart-v1";
+type CartItem = { id: string; quantity: number };
+/** Carrinho salvo no navegador. Um valor danificado ou de versão antiga é
+ * descartado em vez de impedir a loja de abrir. */
+function readCart(): CartItem[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (i): i is CartItem =>
+          typeof i?.id === "string" &&
+          Number.isInteger(i?.quantity) &&
+          i.quantity > 0,
+      )
+      .map((i) => ({ id: i.id, quantity: Math.min(100000, i.quantity) }));
+  } catch {
+    return [];
+  }
+}
 export function Storefront() {
   const demo = demoMode();
   const [catalog, setCatalog] = useState<Catalog | null>(null),
-    [cart, setCart] = useState<{ id: string; quantity: number }[]>([]),
+    [cart, setCart] = useState<CartItem[]>([]),
     [loaded, setLoaded] = useState(false),
     [product, setProduct] = useState<CatalogProduct | null>(null),
     [qty, setQty] = useState(1),
+    // Texto do campo de quantidade: permite apagar e digitar outro número.
+    [qtyText, setQtyText] = useState("1"),
     [showCart, setShowCart] = useState(false),
     [checkoutStep, setCheckoutStep] = useState(false),
     [species, setSpecies] = useState("Todas"),
@@ -61,9 +83,8 @@ export function Storefront() {
   const requestId = useRef("");
   useEffect(() => {
     async function load() {
+      setCart(readCart());
       try {
-        const raw = localStorage.getItem(CART_KEY);
-        if (raw) setCart(JSON.parse(raw));
         if (demo) {
           const s = readDemo();
           setCatalog({
@@ -72,13 +93,11 @@ export function Storefront() {
           });
         } else {
           const response = await fetch("/api/catalog", { cache: "no-store" });
-          const data = await response.json();
-          if (!response.ok) throw new Error(data.error);
-          setCatalog(data);
+          setCatalog(await readJson<Catalog>(response));
         }
         setLoaded(true);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Erro ao carregar a loja.");
+        setError(friendlyError(e, "Erro ao carregar a loja."));
       }
     }
     void load();
@@ -86,8 +105,23 @@ export function Storefront() {
       void navigator.serviceWorker.register("/sw.js");
   }, [demo]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    if (!loaded) return;
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    } catch {
+      /* Navegação privada/armazenamento cheio: o carrinho só não persiste. */
+    }
   }, [cart, loaded]);
+  function openProduct(p: CatalogProduct) {
+    setProduct(p);
+    setQty(1);
+    setQtyText("1");
+  }
+  function setQuantity(value: number) {
+    const next = Math.max(1, Math.min(100000, Math.floor(value) || 1));
+    setQty(next);
+    setQtyText(String(next));
+  }
   function add(id: string, quantity: number) {
     setCart((items) => {
       const exists = items.find((i) => i.id === id);
@@ -186,9 +220,7 @@ export function Storefront() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(input),
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        result = data;
+        result = await readJson<{ number: number; total: number }>(response);
       }
       setSuccess(result);
       setCart([]);
@@ -196,9 +228,7 @@ export function Storefront() {
       setCheckoutStep(false);
       requestId.current = "";
     } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Não foi possível enviar o pedido.",
-      );
+      setError(friendlyError(e, "Não foi possível enviar o pedido."));
     } finally {
       setBusy(false);
     }
@@ -338,12 +368,14 @@ export function Storefront() {
             <article className="product-card" key={p.id}>
               <button
                 className="product-image"
-                onClick={() => {
-                  setProduct(p);
-                  setQty(1);
-                }}
+                onClick={() => openProduct(p)}
               >
-                <img src={p.image || "/images/balanco.svg"} alt={p.name} />
+                <img
+                  src={p.image || "/images/balanco.svg"}
+                  alt={p.name}
+                  loading="lazy"
+                  decoding="async"
+                />
                 <Badge tone="wood">
                   {p.stock ? "Pronta entrega" : "Sob encomenda"}
                 </Badge>
@@ -356,12 +388,7 @@ export function Storefront() {
                   {p.species} · tamanho {p.size}
                 </small>
                 <h3>
-                  <button
-                    onClick={() => {
-                      setProduct(p);
-                      setQty(1);
-                    }}
-                  >
+                  <button onClick={() => openProduct(p)}>
                     {p.name}
                   </button>
                 </h3>
@@ -435,7 +462,7 @@ export function Storefront() {
             <div className="quantity-control">
               <button
                 aria-label="Diminuir quantidade"
-                onClick={() => setQty(Math.max(1, qty - 1))}
+                onClick={() => setQuantity(qty - 1)}
               >
                 <Minus size={16} />
               </button>
@@ -445,16 +472,18 @@ export function Storefront() {
                 min="1"
                 max="100000"
                 step="1"
-                value={qty}
-                onChange={(e) =>
-                  setQty(
-                    Math.max(1, Math.min(100000, Number(e.target.value) || 1)),
-                  )
-                }
+                value={qtyText}
+                onChange={(e) => {
+                  setQtyText(e.target.value);
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 1)
+                    setQty(Math.min(100000, n));
+                }}
+                onBlur={() => setQuantity(qty)}
               />
               <button
                 aria-label="Aumentar quantidade"
-                onClick={() => setQty(qty + 1)}
+                onClick={() => setQuantity(qty + 1)}
               >
                 <Plus size={16} />
               </button>
@@ -474,6 +503,7 @@ export function Storefront() {
           onClose={() => {
             setShowCart(false);
             setCheckoutStep(false);
+            setError("");
           }}
         >
           {error ? (

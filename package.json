@@ -18,11 +18,11 @@
     "exceljs": "4.4.0",
     "jspdf": "4.2.1",
     "lucide-react": "1.52.0",
-    "next": "16.4.0",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tailwindcss": "4.3.3",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",

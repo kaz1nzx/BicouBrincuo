@@ -236,6 +236,23 @@ export function productionNeeds(
   });
   return rows;
 }
+/** Versão para telas: em vez de lançar (o que derrubaria a página inteira),
+ * devolve a mensagem do problema, por exemplo um brinquedo sem ficha
+ * técnica em um pedido aberto. */
+export function safeNeeds(compute: () => Requirement[]): {
+  rows: Requirement[];
+  problem: string;
+} {
+  try {
+    return { rows: compute(), problem: "" };
+  } catch (e) {
+    return {
+      rows: [],
+      problem:
+        e instanceof Error ? e.message : "Não foi possível calcular.",
+    };
+  }
+}
 export function needsForOrder(s: State, o: Order) {
   // Reservas FIFO dos produtos acabados para pedidos anteriores.
   const copy = structuredClone(s);

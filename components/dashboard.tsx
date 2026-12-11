@@ -192,7 +192,11 @@ export function Dashboard() {
             <h2>Atenção necessária</h2>
             <span className="count-chip">{low.length}</span>
           </div>
-          <p className="muted">Um pequeno cuidado, tudo em dia.</p>
+          <p className="muted">
+            {low.length
+              ? "Itens no estoque mínimo ou abaixo dele."
+              : "Nenhum item abaixo do estoque mínimo."}
+          </p>
           {low.slice(0, 4).map((v) => (
             <Link
               className="attention-row"

@@ -12,18 +12,27 @@ export async function body(request: Request) {
   return JSON.parse(text);
 }
 export function apiError(error: unknown) {
-  const message =
+  let message =
     error instanceof ZodError
       ? describeIssues(error.issues)
-      : error instanceof Error
-        ? error.message
-        : "Erro inesperado.";
+      : error instanceof SyntaxError
+        ? "Requisição inválida."
+        : error instanceof Error
+          ? error.message
+          : "Erro inesperado.";
+  // Falha de configuração do servidor: detalhes ficam no log, não na
+  // resposta (as rotas públicas também usam esta função).
+  const misconfigured = message.startsWith("Configuração incompleta");
+  if (misconfigured) {
+    console.error(message);
+    message = "Serviço temporariamente indisponível. Tente novamente mais tarde.";
+  }
   const status =
     message === "UNAUTHENTICATED"
       ? 401
       : message === "FORBIDDEN"
         ? 403
-        : message.includes("Banco indisponível")
+        : misconfigured || message.includes("Banco indisponível")
           ? 503
           : 400;
   return NextResponse.json(

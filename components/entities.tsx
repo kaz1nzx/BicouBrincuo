@@ -28,6 +28,7 @@ import {
   dateLabel,
   canChangeUnit,
 } from "@/lib/engine";
+import { friendlyError, readJson } from "@/lib/client-errors";
 import type { Entity, Ingredient, Part, Product } from "@/lib/types";
 const names: Record<Entity, [string, string, string]> = {
   materials: [
@@ -283,7 +284,8 @@ export function EntityPage({
     [history, setHistory] = useState<string | null>(null),
     [category, setCategory] = useState(""),
     [deleteError, setDeleteError] = useState(""),
-    [formError, setFormError] = useState("");
+    [formError, setFormError] = useState(""),
+    [uploading, setUploading] = useState(false);
   const tables = priceTables(state);
   const categories = categoryOptions(
     state[entity] as unknown as { category?: string }[],
@@ -683,7 +685,12 @@ export function EntityPage({
             return (
               <article className="product-card" key={p.id}>
                 <div className="product-image">
-                  <img src={p.image || "/images/balanco.svg"} alt={p.name} />
+                  <img
+                    src={p.image || "/images/balanco.svg"}
+                    alt={p.name}
+                    loading="lazy"
+                    decoding="async"
+                  />
                   <Badge tone={p.active ? "wood" : "neutral"}>
                     {p.active ? "Ativo" : "Inativo"}
                   </Badge>
@@ -849,46 +856,56 @@ export function EntityPage({
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
+                    disabled={uploading}
                     onChange={async (e) => {
-                      const file = e.target.files?.[0];
+                      const input = e.currentTarget;
+                      const file = input.files?.[0];
                       if (!file) return;
+                      setFormError("");
+                      setUploading(true);
                       try {
                         if (file.size > 4_000_000)
                           throw new Error("Foto deve ter até 4 MB.");
-                        if (demo) {
-                          const reader = new FileReader();
-                          reader.onload = () =>
-                            setEditing((v) =>
-                              v ? { ...v, image: String(reader.result) } : v,
-                            );
-                          reader.readAsDataURL(file);
-                        } else {
-                          const data = new FormData();
-                          data.append("file", file);
-                          const response = await fetch("/api/admin/image", {
-                            method: "POST",
-                            body: data,
-                          });
-                          const json = await response.json();
-                          if (!response.ok) throw new Error(json.error);
-                          setEditing((v) =>
-                            v ? { ...v, image: json.url } : v,
-                          );
-                        }
+                        const image = demo
+                          ? await new Promise<string>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () =>
+                                resolve(String(reader.result));
+                              reader.onerror = () =>
+                                reject(new Error("Não foi possível ler a foto."));
+                              reader.readAsDataURL(file);
+                            })
+                          : await (async () => {
+                              const data = new FormData();
+                              data.append("file", file);
+                              const response = await fetch("/api/admin/image", {
+                                method: "POST",
+                                body: data,
+                              });
+                              return (await readJson<{ url: string }>(response))
+                                .url;
+                            })();
+                        setEditing((v) => (v ? { ...v, image } : v));
                       } catch (err) {
-                        setFormError(
-                          err instanceof Error ? err.message : "Erro no envio.",
-                        );
+                        setFormError(friendlyError(err, "Erro no envio."));
+                      } finally {
+                        setUploading(false);
+                        // Permite escolher o mesmo arquivo de novo.
+                        input.value = "";
                       }
                     }}
                   />
+                  {uploading ? <small>Enviando foto…</small> : null}
                 </label>
                 <RecipeEditor recipe={recipe} onChange={setRecipe} />
                 <ProfitPreview values={editing} recipe={recipe} />
               </>
             ) : null}
             <FormError message={formError} />
-            <FormFooter busy={busy} onClose={() => setEditing(null)} />
+            <FormFooter
+              busy={busy || uploading}
+              onClose={() => setEditing(null)}
+            />
           </form>
         </Modal>
       ) : null}
@@ -906,7 +923,13 @@ export function EntityPage({
           </p>
           <FormError message={deleteError} title="Não foi possível excluir." />
           <div className="form-footer">
-            <button className="btn" onClick={() => setDeleting(null)}>
+            <button
+              className="btn"
+              onClick={() => {
+                setDeleting(null);
+                setDeleteError("");
+              }}
+            >
               Voltar
             </button>
             <button
@@ -952,6 +975,17 @@ export function EntityPage({
                     <b>{money(p.total + p.freight + p.extra)}</b>
                   </div>
                 ))}
+          {(
+            entity === "customers"
+              ? !state.orders.some((o) => o.customerId === history)
+              : !state.purchases.some((p) => p.supplierId === history)
+          ) ? (
+            <p className="muted">
+              {entity === "customers"
+                ? "Nenhum pedido deste cliente ainda."
+                : "Nenhuma compra deste fornecedor ainda."}
+            </p>
+          ) : null}
         </Modal>
       ) : null}
     </>
