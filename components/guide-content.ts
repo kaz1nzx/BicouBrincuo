@@ -545,6 +545,11 @@ export const screenTours: Record<string, TourStep[]> = {
       title: "Tabelas de preço",
       body: "Crie tabelas como “Revenda” ou “Atacado”. Depois, no brinquedo, defina o preço de cada tabela e, no cliente, escolha a tabela dele.",
     },
+    {
+      target: ".backup-panel",
+      title: "Cópia de segurança",
+      body: "Baixa um arquivo com todos os dados do ateliê, para guardar no computador ou no Google Drive. Fazer a cópia não muda nada no sistema. Uma vez por mês é uma boa frequência.",
+    },
   ],
 };
 
@@ -703,6 +708,10 @@ export const faq: { q: string; a: string }[] = [
   {
     q: "Como funciona um pedido da loja virtual?",
     a: "O cliente escolhe os brinquedos e envia o pedido. Ele aparece sozinho em Pedidos. A loja não cobra: o pagamento, o prazo e o frete você combina com o cliente.",
+  },
+  {
+    q: "Como guardo uma cópia dos meus dados?",
+    a: "Em Configurações, clique em “Baixar cópia dos meus dados”. O arquivo tem tudo o que está cadastrado. Guarde num lugar seguro, como o Google Drive. Baixar a cópia não muda nada no sistema.",
   },
   {
     q: "Por que não consigo excluir um cadastro?",

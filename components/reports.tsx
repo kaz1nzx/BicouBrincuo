@@ -637,6 +637,25 @@ export function ReportsPage({ salesOnly = false }: { salesOnly?: boolean }) {
     </>
   );
 }
+/** Baixa todos os dados como arquivo. Só lê o estado; não grava nada. */
+function downloadBackup(state: unknown) {
+  const file = {
+    sistema: "Bicou Brincou",
+    geradoEm: new Date().toISOString(),
+    dados: state,
+  };
+  const blob = new Blob([JSON.stringify(file, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "bicou-brincou-copia-" + today() + ".json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export function SettingsPage() {
   const { state, run, busy, demo } = useStore();
   const { priceTables: savedTables, ...settings } = state.settings;
@@ -801,6 +820,27 @@ export function SettingsPage() {
             Salvar tabelas de preço
           </button>
         </form>
+      </section>
+      <section className="panel settings-panel backup-panel">
+        <h2>Cópia de segurança</h2>
+        <p>
+          Baixe um arquivo com todos os dados do ateliê: materiais, peças,
+          brinquedos, clientes, fornecedores, compras, pedidos, produções,
+          vendas e despesas. Guarde no computador ou no Google Drive. Fazer a
+          cópia não muda nada no sistema.
+        </p>
+        <button
+          className="btn primary"
+          type="button"
+          onClick={() => downloadBackup(state)}
+        >
+          <Download size={18} /> Baixar cópia dos meus dados
+        </button>
+        <p className="muted">
+          Dica: baixe uma cópia uma vez por mês. As fotos dos brinquedos não vão
+          no arquivo, só o endereço delas. Para restaurar uma cópia, fale com o
+          suporte.
+        </p>
       </section>
       <section className="panel settings-panel">
         <h2>{demo ? "Conectar o Supabase" : "Sistema conectado"}</h2>

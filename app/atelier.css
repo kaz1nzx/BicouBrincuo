@@ -1610,3 +1610,6 @@ textarea:focus {
   margin: 0;
   font-weight: 600;
 }
+.backup-panel > .btn {
+  margin: 6px 0 14px;
+}
