@@ -1219,3 +1219,394 @@ textarea:focus {
 .login-page {
   overflow-x: clip;
 }
+
+/* Rodapé do menu: cartão da conta que abre suporte, senha e saída. */
+.sidebar-bottom {
+  position: relative;
+}
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 6px;
+  margin: -6px;
+  width: calc(100% + 12px);
+  border-radius: 3px;
+  cursor: pointer;
+  font: inherit;
+}
+.account-card:hover,
+.account-card[aria-expanded="true"] {
+  background: #ffffff0c;
+}
+.account-text {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-menu {
+  position: absolute;
+  left: -6px;
+  bottom: calc(100% - 8px);
+  min-width: 220px;
+  width: calc(100% + 12px);
+  z-index: 5;
+  background: #324b3d;
+  border: 1px solid #64775c;
+  border-radius: 6px;
+  padding: 6px;
+  box-shadow: 0 14px 40px #0f1f1655;
+  animation: unfold 0.2s var(--ease-craft) both;
+}
+.account-menu a,
+.account-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #f7efdb;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.account-menu a:hover,
+.account-menu button:hover {
+  background: #ffffff12;
+}
+.account-menu button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.password-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: #837567;
+}
+
+/* Menu lateral recolhido (só computador/tablet; no celular ele já é gaveta). */
+.collapse-toggle {
+  display: none;
+}
+@media (min-width: 701px) {
+  .sidebar {
+    transition:
+      width 0.22s var(--ease-craft),
+      padding 0.22s var(--ease-craft);
+  }
+  .main-column {
+    transition:
+      margin-left 0.22s var(--ease-craft),
+      width 0.22s var(--ease-craft);
+  }
+  .sidebar nav a .nav-label {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .collapse-toggle {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 40px;
+    right: -13px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid #64775c;
+    background: #fffcf3;
+    color: #293f32;
+    box-shadow: 0 3px 10px #0f1f1630;
+    cursor: pointer;
+    z-index: 2;
+    transition:
+      transform 0.2s var(--ease-craft),
+      background 0.2s;
+  }
+  .collapse-toggle:hover {
+    background: #e2cb79;
+    transform: scale(1.08);
+  }
+  .collapse-toggle svg {
+    transition: transform 0.22s var(--ease-craft);
+  }
+  .app-shell.collapsed .collapse-toggle svg {
+    transform: rotate(180deg);
+  }
+  .app-shell.collapsed .sidebar {
+    width: 76px;
+    padding-inline: 12px;
+  }
+  .app-shell.collapsed .main-column {
+    margin-left: 76px;
+    width: calc(100% - 76px);
+  }
+  .app-shell.collapsed .sidebar .brand {
+    justify-content: center;
+  }
+  .app-shell.collapsed .sidebar .brand > div,
+  .app-shell.collapsed .workspace,
+  .app-shell.collapsed .nav-label,
+  .app-shell.collapsed .account-text {
+    display: none;
+  }
+  .app-shell.collapsed .sidebar nav {
+    margin-top: 22px;
+    scrollbar-width: none;
+  }
+  .app-shell.collapsed .sidebar nav a {
+    position: relative;
+    justify-content: center;
+    padding: 10px 0;
+  }
+  .app-shell.collapsed .sidebar nav a:hover {
+    transform: none;
+  }
+  .app-shell.collapsed .nav-group {
+    font-size: 0;
+    height: 1px;
+    background: #64775c;
+    margin: 12px 8px;
+  }
+  .app-shell.collapsed .nav-count {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    min-width: 15px;
+    font-size: 8px;
+    line-height: 15px;
+    padding: 0 3px;
+  }
+  .app-shell.collapsed .account-card {
+    justify-content: center;
+  }
+}
+
+/* Guia de uso: passeio, central "Como usar", aviso de primeira visita e dicas. */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+.tour-blocker {
+  position: absolute;
+  inset: 0;
+}
+.tour-blocker.dim {
+  background: #14231b8c;
+  backdrop-filter: blur(2px);
+}
+.tour-spot {
+  position: fixed;
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 3px #e2cb79,
+    0 0 0 9999px #14231b8c;
+  pointer-events: none;
+  transition: all 0.3s var(--ease-craft);
+}
+.tour-card {
+  position: fixed;
+  width: min(330px, calc(100vw - 24px));
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 20px 20px 16px;
+  box-shadow: 0 24px 70px #0f1f1650;
+  animation: unfold 0.25s var(--ease-craft) both;
+}
+.tour-card h3 {
+  font: 21px var(--display);
+  margin: 4px 28px 8px 0;
+}
+.tour-card p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #3e4a40;
+}
+.tour-count {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.tour-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.tour-card footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.tour-card footer span {
+  display: flex;
+  gap: 6px;
+}
+.tour-card .text-link,
+.screen-hint .text-link {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 6px 2px;
+  text-decoration: underline;
+}
+.help-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.help-choice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 8px;
+  padding: 16px;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  transition:
+    border-color 0.2s,
+    transform 0.2s var(--ease-craft);
+}
+.help-choice:hover:not(:disabled) {
+  border-color: var(--sage);
+  transform: translateY(-2px);
+}
+.help-choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.help-choice svg {
+  color: var(--sage);
+  flex-shrink: 0;
+}
+.help-choice b {
+  display: block;
+  font-size: 14px;
+}
+.help-choice small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.help-heading {
+  font: 18px var(--display);
+  margin: 6px 0 10px;
+}
+.help-steps {
+  padding-left: 20px;
+  margin-bottom: 22px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.help-faq details {
+  border-bottom: 1px solid var(--line);
+  padding: 11px 0;
+}
+.help-faq summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.help-faq details p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #3e4a40;
+  margin: 8px 0 2px;
+}
+.help-support {
+  margin-top: 20px;
+  justify-content: center;
+}
+.screen-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  background: #f6edcf;
+  border: 1px solid #e2cb79;
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-bottom: 22px;
+  font-size: 13px;
+  animation: paper-in 0.4s var(--ease-craft) both;
+}
+.screen-hint > svg {
+  color: #9a7d22;
+}
+.screen-hint > span {
+  flex: 1;
+  min-width: 180px;
+}
+.form-help {
+  background: #f6f1e2;
+  border: 1px solid #e7dab7;
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #3e4a40;
+}
+.form-help summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.form-help summary svg {
+  color: #9a7d22;
+}
+.form-help ul {
+  margin: 10px 0 8px 18px;
+}
+.form-help li {
+  margin-bottom: 5px;
+}
+@media (max-width: 700px) {
+  .help-actions {
+    grid-template-columns: 1fr;
+  }
+}
+.form-help ul {
+  list-style: disc;
+}
+.help-steps {
+  list-style: decimal;
+}
+.form-help p {
+  border-top: 1px dashed #e2cb79;
+  padding-top: 8px;
+  margin: 0;
+  font-weight: 600;
+}

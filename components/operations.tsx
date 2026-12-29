@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import { useStore } from "./provider";
+import { FormHelp } from "./guide";
 import {
   SectionHeader,
   Fields,
@@ -833,6 +834,7 @@ export function OperationPage({
           }}
         >
           <form onSubmit={submit(save)}>
+            <FormHelp topic={module} />
             <Fields
               fields={fields}
               values={values}

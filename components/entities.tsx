@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pencil, Trash2, Search, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useStore } from "./provider";
+import { FormHelp } from "./guide";
 import {
   SectionHeader,
   Fields,
@@ -848,6 +849,7 @@ export function EntityPage({
           onClose={() => setEditing(null)}
         >
           <form onSubmit={submit(save)}>
+            <FormHelp topic={entity} />
             <Fields fields={fields} values={editing} onChange={setEditing} />
             {entity === "products" ? (
               <>

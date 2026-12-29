@@ -1,7 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   LayoutDashboard,
   Layers,
@@ -21,10 +27,20 @@ import {
   LogOut,
   Plus,
   ChevronRight,
+  ChevronLeft,
   Coins,
   TriangleAlert,
+  CircleHelp,
 } from "lucide-react";
 import { Brand } from "./ui";
+import { AccountMenu } from "./account";
+import { HelpCenter, ScreenHint, Tour, markSeen, readSeen } from "./guide";
+import {
+  mainTour,
+  screenKey,
+  screenTours,
+  type TourStep,
+} from "./guide-content";
 import { useStore } from "./provider";
 import { browserClient } from "@/lib/supabase/client";
 import { activeOrders } from "@/lib/engine";
@@ -49,6 +65,8 @@ export const links = [
   { name: "Loja virtual", path: "loja-virtual", icon: Store },
   { name: "Configurações", path: "configuracoes", icon: Settings },
 ];
+/** Preferência visual do menu recolhido; fica só neste navegador, separada dos dados da loja. */
+const COLLAPSED_KEY = "bicou-brincou-menu-recolhido";
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname(),
     router = useRouter();
@@ -57,7 +75,66 @@ export function Shell({ children }: { children: ReactNode }) {
     [search, setSearch] = useState(""),
     [notices, setNotices] = useState(false),
     [actions, setActions] = useState(false),
-    [leaving, setLeaving] = useState(false);
+    [leaving, setLeaving] = useState(false),
+    [collapsed, setCollapsed] = useState(false),
+    [tour, setTour] = useState<{ steps: TourStep[]; main: boolean } | null>(
+      null,
+    ),
+    [help, setHelp] = useState(false);
+  const screen = screenKey(path),
+    screenSteps = screenTours[screen];
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "1");
+    } catch {
+      /* Navegador sem armazenamento: menu aberto. */
+    }
+  }, []);
+  // Primeira entrada no painel: oferece o passeio guiado (pode ser pulado).
+  useEffect(() => {
+    if (loading || readSeen().tour) return;
+    const timer = window.setTimeout(
+      () => setTour({ steps: mainTour, main: true }),
+      600,
+    );
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+  const closeTour = useCallback(() => {
+    setTour((t) => {
+      if (t?.main) {
+        markSeen("tour");
+        markSeen("screens", "");
+      }
+      return null;
+    });
+    setOpen(false);
+  }, []);
+  const tourMenu = useCallback((v: boolean) => setOpen(v), []);
+  const startTour = (steps: TourStep[], main = false) => {
+    setHelp(false);
+    setOpen(false);
+    setTour({ steps, main });
+  };
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
+    } catch {
+      /* Preferência não salva; vale até recarregar. */
+    }
+  };
+  const logout = async () => {
+    setLeaving(true);
+    try {
+      if (!demo) await browserClient().auth.signOut();
+    } catch {
+      /* Sem rede: a sessão local é removida mesmo assim. */
+    } finally {
+      router.replace("/login");
+      router.refresh();
+    }
+  };
   const errorRef = useRef<HTMLDivElement>(null);
   // Ao trocar de tela, fecha painéis flutuantes e some com o aviso de uma
   // operação anterior (ele não se refere à nova tela).
@@ -72,7 +149,10 @@ export function Shell({ children }: { children: ReactNode }) {
   // aparecem no topo; rola até o aviso para a pessoa não perdê-lo.
   useEffect(() => {
     if (error)
-      errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      errorRef.current?.scrollIntoView({
+        block: "nearest",
+        behavior: "smooth",
+      });
   }, [error]);
   const orders = activeOrders(state);
   const low = [...state.materials, ...state.parts, ...state.products].filter(
@@ -96,8 +176,18 @@ export function Shell({ children }: { children: ReactNode }) {
           .slice(0, 8)
       : [];
   return (
-    <div className="app-shell">
+    <div className={"app-shell" + (collapsed ? " collapsed" : "")}>
       <aside className={"sidebar " + (open ? "open" : "")}>
+        <button
+          type="button"
+          className="collapse-toggle"
+          onClick={toggleCollapsed}
+          aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
+          title={collapsed ? "Expandir menu" : "Recolher menu"}
+          aria-expanded={!collapsed}
+        >
+          <ChevronLeft size={15} />
+        </button>
         <Link href="/painel">
           <Brand small logo={state.settings.logo} />
         </Link>
@@ -132,6 +222,7 @@ export function Shell({ children }: { children: ReactNode }) {
               ) : null}
               <Link
                 onClick={() => setOpen(false)}
+                title={collapsed ? l.name : undefined}
                 href={"/painel" + (l.path ? "/" + l.path : "")}
                 className={
                   path === "/painel" + (l.path ? "/" + l.path : "") ||
@@ -141,7 +232,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }
               >
                 <l.icon size={18} />
-                {l.name}
+                <span className="nav-label">{l.name}</span>
                 {l.path === "pedidos" && orders.length ? (
                   <span className="nav-count">{orders.length}</span>
                 ) : null}
@@ -149,15 +240,12 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <span className="avatar">BB</span>
-          <div>
-            <b>Seu espaço de criação</b>
-            <small>
-              {demo ? "Demonstração local" : "Conta administrativa"}
-            </small>
-          </div>
-        </div>
+        <AccountMenu
+          demo={demo}
+          leaving={leaving}
+          onLogout={logout}
+          onHelp={() => setHelp(true)}
+        />
       </aside>
       {open ? (
         <button
@@ -213,6 +301,14 @@ export function Shell({ children }: { children: ReactNode }) {
               Ver minha loja
             </Link>
             <button
+              className="icon-btn help-btn"
+              aria-label="Como usar"
+              title="Como usar"
+              onClick={() => setHelp(true)}
+            >
+              <CircleHelp size={20} />
+            </button>
+            <button
               className="icon-btn notification"
               aria-label="Notificações"
               onClick={() => setNotices(!notices)}
@@ -224,17 +320,7 @@ export function Shell({ children }: { children: ReactNode }) {
               className="icon-btn"
               aria-label="Sair"
               disabled={leaving}
-              onClick={async () => {
-                setLeaving(true);
-                try {
-                  if (!demo) await browserClient().auth.signOut();
-                } catch {
-                  /* Sem rede: a sessão local é removida mesmo assim. */
-                } finally {
-                  router.replace("/login");
-                  router.refresh();
-                }
-              }}
+              onClick={logout}
             >
               <LogOut size={19} />
             </button>
@@ -256,9 +342,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   Pedido #{o.number} • {o.status}
                 </Link>
               ))}
-              {!low.length && !orders.length ? (
-                <p>Tudo em dia.</p>
-              ) : null}
+              {!low.length && !orders.length ? <p>Tudo em dia.</p> : null}
             </div>
           ) : null}
         </header>
@@ -273,6 +357,13 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         ) : null}
         <main className="main-content">
+          {screenSteps && !loading ? (
+            <ScreenHint
+              screen={screen}
+              blocked={Boolean(tour)}
+              onOpen={() => startTour(screenSteps)}
+            />
+          ) : null}
           {error ? (
             <div className="error" role="alert" ref={errorRef}>
               {error === "FORBIDDEN" ? (
@@ -317,6 +408,22 @@ export function Shell({ children }: { children: ReactNode }) {
               </Link>
             ))}
           </div>
+        ) : null}
+        {help ? (
+          <HelpCenter
+            onClose={() => setHelp(false)}
+            onTour={() => startTour(mainTour, true)}
+            onScreen={() => screenSteps && startTour(screenSteps)}
+            hasScreen={Boolean(screenSteps)}
+          />
+        ) : null}
+        {tour ? (
+          <Tour
+            key={tour.steps === mainTour ? "main" : screen}
+            steps={tour.steps}
+            onClose={closeTour}
+            onMenu={tourMenu}
+          />
         ) : null}
         {message ? (
           <div className="toast" role="status">
