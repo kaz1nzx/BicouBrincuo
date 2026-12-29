@@ -28,6 +28,7 @@ import {
   metrics,
 } from "@/lib/engine";
 import type { Row } from "@/lib/export";
+import { downloadBackupJson, downloadBackupXlsx } from "@/lib/backup";
 export function InventoryPage() {
   const { state } = useStore();
   const [tab, setTab] = useState("Materiais");
@@ -637,24 +638,57 @@ export function ReportsPage({ salesOnly = false }: { salesOnly?: boolean }) {
     </>
   );
 }
-/** Baixa todos os dados como arquivo. Só lê o estado; não grava nada. */
-function downloadBackup(state: unknown) {
-  const file = {
-    sistema: "Bicou Brincou",
-    geradoEm: new Date().toISOString(),
-    dados: state,
-  };
-  const blob = new Blob([JSON.stringify(file, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "bicou-brincou-copia-" + today() + ".json";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+/** Cópia de segurança: planilha para ela consultar, e o arquivo técnico. */
+function BackupPanel() {
+  const { state } = useStore();
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <section className="panel settings-panel backup-panel">
+      <h2>Cópia de segurança</h2>
+      <p>
+        Baixe uma planilha do Excel com todos os dados do ateliê, uma aba para
+        cada parte: brinquedos, ficha técnica, materiais, peças, clientes,
+        fornecedores, compras, pedidos, produções, vendas e despesas. Guarde no
+        computador ou no Google Drive. Fazer a cópia não muda nada no sistema.
+      </p>
+      <button
+        className="btn primary"
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            await downloadBackupXlsx(state);
+          } catch {
+            setError("Não foi possível gerar a planilha. Tente de novo.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Download size={18} />{" "}
+        {busy ? "Preparando a planilha…" : "Baixar cópia dos meus dados"}
+      </button>
+      <FormError message={error} title="Cópia não gerada." />
+      <p className="muted">
+        Dica: baixe uma cópia uma vez por mês. As fotos dos brinquedos não vão
+        na planilha, só o endereço delas.
+      </p>
+      <p className="muted">
+        Para restaurar os dados num caso de problema, o suporte usa a{" "}
+        <button
+          className="text-link inline-link"
+          type="button"
+          onClick={() => downloadBackupJson(state)}
+        >
+          cópia técnica (arquivo .json)
+        </button>
+        . Ela não abre no Excel; guarde junto com a planilha.
+      </p>
+    </section>
+  );
 }
 export function SettingsPage() {
   const { state, run, busy, demo } = useStore();
@@ -734,8 +768,8 @@ export function SettingsPage() {
         <h2>Tabelas de preço</h2>
         <p className="muted">
           O preço de venda do brinquedo é o preço de <b>cliente final</b>. Crie
-          aqui outras tabelas (ex.: atacado para quem compra muito, revenda
-          para quem compra pouco). Depois informe os preços de cada tabela no
+          aqui outras tabelas (ex.: atacado para quem compra muito, revenda para
+          quem compra pouco). Depois informe os preços de cada tabela no
           cadastro do brinquedo e escolha a tabela no cadastro do cliente. O
           pedido feito no painel usa a tabela do cliente; a loja virtual sempre
           usa o preço de cliente final.
@@ -755,9 +789,7 @@ export function SettingsPage() {
                 },
               });
             } catch (e) {
-              setTableError(
-                e instanceof Error ? e.message : "Erro ao salvar.",
-              );
+              setTableError(e instanceof Error ? e.message : "Erro ao salvar.");
             }
           })}
         >
@@ -783,8 +815,7 @@ export function SettingsPage() {
                   />
                   <small>
                     {customers
-                      ? customers +
-                        (customers === 1 ? " cliente" : " clientes")
+                      ? customers + (customers === 1 ? " cliente" : " clientes")
                       : "Nenhum cliente"}
                   </small>
                   <button
@@ -821,27 +852,7 @@ export function SettingsPage() {
           </button>
         </form>
       </section>
-      <section className="panel settings-panel backup-panel">
-        <h2>Cópia de segurança</h2>
-        <p>
-          Baixe um arquivo com todos os dados do ateliê: materiais, peças,
-          brinquedos, clientes, fornecedores, compras, pedidos, produções,
-          vendas e despesas. Guarde no computador ou no Google Drive. Fazer a
-          cópia não muda nada no sistema.
-        </p>
-        <button
-          className="btn primary"
-          type="button"
-          onClick={() => downloadBackup(state)}
-        >
-          <Download size={18} /> Baixar cópia dos meus dados
-        </button>
-        <p className="muted">
-          Dica: baixe uma cópia uma vez por mês. As fotos dos brinquedos não vão
-          no arquivo, só o endereço delas. Para restaurar uma cópia, fale com o
-          suporte.
-        </p>
-      </section>
+      <BackupPanel />
       <section className="panel settings-panel">
         <h2>{demo ? "Conectar o Supabase" : "Sistema conectado"}</h2>
         <p>

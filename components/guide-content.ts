@@ -548,7 +548,7 @@ export const screenTours: Record<string, TourStep[]> = {
     {
       target: ".backup-panel",
       title: "Cópia de segurança",
-      body: "Baixa um arquivo com todos os dados do ateliê, para guardar no computador ou no Google Drive. Fazer a cópia não muda nada no sistema. Uma vez por mês é uma boa frequência.",
+      body: "Baixa uma planilha do Excel com todos os dados do ateliê, para guardar no computador ou no Google Drive. Fazer a cópia não muda nada no sistema. Uma vez por mês é uma boa frequência.",
     },
   ],
 };
@@ -711,7 +711,7 @@ export const faq: { q: string; a: string }[] = [
   },
   {
     q: "Como guardo uma cópia dos meus dados?",
-    a: "Em Configurações, clique em “Baixar cópia dos meus dados”. O arquivo tem tudo o que está cadastrado. Guarde num lugar seguro, como o Google Drive. Baixar a cópia não muda nada no sistema.",
+    a: "Em Configurações, clique em “Baixar cópia dos meus dados”. A planilha tem uma aba para cada parte (brinquedos, clientes, pedidos…) e abre no Excel ou no Google Planilhas. Guarde num lugar seguro, como o Google Drive. Baixar a cópia não muda nada no sistema.",
   },
   {
     q: "Por que não consigo excluir um cadastro?",
